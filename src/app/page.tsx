@@ -84,6 +84,7 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [studentBuildingFilter, setStudentBuildingFilter] = useState<'ALL' | 'B5' | 'C2' | 'B6'>('ALL');
+  const [occupancyBuildingFilter, setOccupancyBuildingFilter] = useState<'ALL' | 'B5' | 'C2' | 'B6'>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [formData, setFormData] = useState({ its_no: '', full_name: '', phone: '', parent_name: '', parent_phone: '', city: '', selected_bed: '', date_of_birth: '' });
@@ -406,7 +407,8 @@ export default function Dashboard() {
   const totalBeds = beds.length;
   const occupiedBeds = beds.filter((b) => b.status === 'occupied').length;
   const emptyBeds = totalBeds - occupiedBeds;
-  const buildings = ['B5', 'C2', 'B6'];
+  const allBuildings = ['B5', 'C2', 'B6'];
+  const buildingsToShow = occupancyBuildingFilter === 'ALL' ? allBuildings : [occupancyBuildingFilter];
   const emptyBedsList = beds.filter(b => b.status === 'empty');
 
   const monthBirthdays = students
@@ -541,16 +543,37 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              <div className="flex justify-between items-center pt-4">
-                <h2 className="text-xl font-semibold tracking-wide text-[#16304e]">Building Layout</h2>
-                <div className="flex bg-[#16304e]/10 p-1 rounded-lg">
-                  <button onClick={() => setViewMode('list')} className={`px-4 py-1.5 rounded-md text-xs font-semibold tracking-wide transition ${viewMode === 'list' ? 'bg-[#16304e] text-white shadow-sm' : 'text-[#16304e] hover:bg-white/50'}`}>Occupants Grid</button>
-                  <button onClick={() => setViewMode('grid')} className={`px-4 py-1.5 rounded-md text-xs font-semibold tracking-wide transition ${viewMode === 'grid' ? 'bg-[#16304e] text-white shadow-sm' : 'text-[#16304e] hover:bg-white/50'}`}>Room Details</button>
+              {/* BUILDING FILTER + VIEW TOGGLE */}
+              <div className="space-y-3 pt-4">
+                <div className="flex justify-between items-center flex-wrap gap-3">
+                  <h2 className="text-xl font-semibold tracking-wide text-[#16304e]">Building Layout</h2>
+                  <div className="flex bg-[#16304e]/10 p-1 rounded-lg">
+                    <button onClick={() => setViewMode('list')} className={`px-4 py-1.5 rounded-md text-xs font-semibold tracking-wide transition ${viewMode === 'list' ? 'bg-[#16304e] text-white shadow-sm' : 'text-[#16304e] hover:bg-white/50'}`}>Occupants Grid</button>
+                    <button onClick={() => setViewMode('grid')} className={`px-4 py-1.5 rounded-md text-xs font-semibold tracking-wide transition ${viewMode === 'grid' ? 'bg-[#16304e] text-white shadow-sm' : 'text-[#16304e] hover:bg-white/50'}`}>Room Details</button>
+                  </div>
+                </div>
+
+                {/* BUILDING FILTER BUTTONS */}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">Filter:</span>
+                  {(['ALL', 'B5', 'C2', 'B6'] as const).map(b => (
+                    <button
+                      key={b}
+                      onClick={() => setOccupancyBuildingFilter(b)}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold tracking-wide transition border-2 ${
+                        occupancyBuildingFilter === b
+                          ? 'bg-[#16304e] text-[#e8c874] border-[#16304e] shadow-sm'
+                          : 'bg-white/80 text-[#16304e] border-[#16304e]/20 hover:border-[#e8c874]'
+                      }`}
+                    >
+                      {b === 'ALL' ? 'All Buildings' : b === 'B6' ? 'B6 (Girls)' : `${b} (Boys)`}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               {/* OCCUPANTS GRID */}
-              {viewMode === 'list' && buildings.map((building) => {
+              {viewMode === 'list' && buildingsToShow.map((building) => {
                 const buildingBeds = beds.filter((b) => b.building === building);
                 if (buildingBeds.length === 0) return null;
                 const flats = Array.from(new Set(buildingBeds.map((b) => b.flat_no))).sort();
@@ -626,7 +649,6 @@ export default function Dashboard() {
                                               className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-gradient-to-br from-white to-blue-50/50 border-2 border-[#16304e]/30 shadow-sm cursor-pointer transition-all hover:shadow-lg hover:border-[#e8c874]"
                                             >
                                               <div className="flex items-center space-x-3 min-w-0 flex-1">
-                                                {/* LARGER PHOTO WITH GOLD RING */}
                                                 {s.photo_url ? (
                                                   <img src={s.photo_url} alt={s.full_name} className="w-12 h-12 rounded-full object-cover ring-2 ring-[#e8c874] ring-offset-1 shrink-0" />
                                                 ) : (
@@ -675,7 +697,7 @@ export default function Dashboard() {
               })}
 
               {/* ROOM DETAILS GRID VIEW */}
-              {viewMode === 'grid' && buildings.map((building) => {
+              {viewMode === 'grid' && buildingsToShow.map((building) => {
                 const buildingBeds = beds.filter((b) => b.building === building);
                 if (buildingBeds.length === 0) return null;
                 const flats = Array.from(new Set(buildingBeds.map((b) => b.flat_no))).sort();
