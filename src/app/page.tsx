@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import Cropper, { Area } from 'react-easy-crop';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://zrqhybxuebdahwvadqxd.supabase.co";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpycWh5Ynh1ZWJkYWh3dmFkcXhkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxODAxNDksImV4cCI6MjExMjc1NjE0OX0.ZXpRInE0LDMa76nSDb08Y68p-5le6O0UOrDG3hyCknk";
@@ -13,7 +14,7 @@ type Bed = { id: string; building: string; flat_no: string; room_no: string; bed
 type Student = { id: string; its_no: string; full_name: string; laundry_no: number; building: string; room_no: string; bed_no: string; phone: string; parent_name: string; parent_phone: string; city: string; photo_url?: string; date_of_birth?: string; status: string; };
 type AppUser = { id: string; username: string; password: string; role: 'admin' | 'user'; };
 
-// ============== AGE HELPERS ==============
+// ============== HELPERS ==============
 function calculateAge(dob?: string): { years: number; months: number; text: string } | null {
   if (!dob) return null;
   const birth = new Date(dob);
@@ -44,6 +45,37 @@ function formatDate(d?: string): string {
   return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
+// ============== CROP HELPER ==============
+async function getCroppedImg(imageSrc: string, pixelCrop: Area): Promise<File> {
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = imageSrc;
+  });
+
+  const canvas = document.createElement('canvas');
+  const size = 400; // Final square size (400x400)
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.drawImage(
+    image,
+    pixelCrop.x, pixelCrop.y, pixelCrop.width, pixelCrop.height,
+    0, 0, size, size
+  );
+
+  return new Promise<File>((resolve) => {
+    canvas.toBlob((blob) => {
+      if (blob) {
+        resolve(new File([blob], 'cropped.jpg', { type: 'image/jpeg' }));
+      }
+    }, 'image/jpeg', 0.9);
+  });
+}
+
 export default function Dashboard() {
   const [currentTab, setCurrentTab] = useState<'dashboard' | 'students' | 'users'>('dashboard');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
@@ -56,6 +88,7 @@ export default function Dashboard() {
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
   const [formData, setFormData] = useState({ its_no: '', full_name: '', phone: '', parent_name: '', parent_phone: '', city: '', selected_bed: '', date_of_birth: '' });
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string>('');
   const [existingPhotoUrl, setExistingPhotoUrl] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -63,6 +96,13 @@ export default function Dashboard() {
   const [profileBed, setProfileBed] = useState<Bed | null>(null);
   const [profileStudent, setProfileStudent] = useState<Student | null>(null);
   const [showBirthdays, setShowBirthdays] = useState(true);
+
+  // Crop modal states
+  const [isCropModalOpen, setIsCropModalOpen] = useState(false);
+  const [crop, setCrop] = useState({ x: 0, y: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
+  const [rawImageUrl, setRawImageUrl] = useState<string>('');
 
   const [role, setRole] = useState<'public' | 'user' | 'admin'>('public');
   const [username, setUsername] = useState<string>('');
@@ -136,7 +176,7 @@ export default function Dashboard() {
     if (!canAdd) return;
     setEditingStudentId(null);
     setFormData({ its_no: '', full_name: '', phone: '', parent_name: '', parent_phone: '', city: '', selected_bed: '', date_of_birth: '' });
-    setPhotoFile(null); setExistingPhotoUrl(''); setErrorMsg('');
+    setPhotoFile(null); setPhotoPreviewUrl(''); setExistingPhotoUrl(''); setErrorMsg('');
     setIsModalOpen(true);
   }
 
@@ -149,8 +189,33 @@ export default function Dashboard() {
       selected_bed: '',
       date_of_birth: student.date_of_birth ? student.date_of_birth.slice(0, 10) : ''
     });
-    setPhotoFile(null); setExistingPhotoUrl(student.photo_url || ''); setErrorMsg('');
+    setPhotoFile(null); setPhotoPreviewUrl(''); setExistingPhotoUrl(student.photo_url || ''); setErrorMsg('');
     setIsModalOpen(true); setProfileBed(null); setProfileStudent(null);
+  }
+
+  // When user picks a photo, open crop modal
+  function handlePhotoSelect(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    setRawImageUrl(url);
+    setCrop({ x: 0, y: 0 });
+    setZoom(1);
+    setIsCropModalOpen(true);
+  }
+
+  function onCropComplete(_: Area, croppedPixels: Area) {
+    setCroppedAreaPixels(croppedPixels);
+  }
+
+  async function applyCrop() {
+    if (!croppedAreaPixels) return;
+    const croppedFile = await getCroppedImg(rawImageUrl, croppedAreaPixels);
+    setPhotoFile(croppedFile);
+    setPhotoPreviewUrl(URL.createObjectURL(croppedFile));
+    setIsCropModalOpen(false);
+    URL.revokeObjectURL(rawImageUrl);
+    setRawImageUrl('');
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -159,8 +224,7 @@ export default function Dashboard() {
     try {
       let photoUrl = existingPhotoUrl;
       if (photoFile) {
-        const fileExt = photoFile.name.split('.').pop();
-        const fileName = `${formData.its_no}-${Date.now()}.${fileExt}`;
+        const fileName = `${formData.its_no}-${Date.now()}.jpg`;
         const { error: uploadError } = await supabase.storage.from('student-photos').upload(fileName, photoFile);
         if (uploadError) throw uploadError;
         const { data: publicUrlData } = supabase.storage.from('student-photos').getPublicUrl(fileName);
@@ -347,7 +411,6 @@ export default function Dashboard() {
   const buildings = ['B5', 'C2', 'B6'];
   const emptyBedsList = beds.filter(b => b.status === 'empty');
 
-  // Current month birthdays
   const monthBirthdays = students
     .map(s => ({ student: s, ...isBirthdayThisMonth(s.date_of_birth) }))
     .filter(x => x.isThisMonth)
@@ -364,7 +427,6 @@ export default function Dashboard() {
 
       <div className="relative z-10">
         
-        {/* HEADER */}
         <header className="bg-white/75 backdrop-blur-md border-b border-slate-200/60 sticky top-0 z-20 shadow-sm">
           <div className="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center flex-wrap gap-2">
             <div className="flex items-center space-x-3">
@@ -409,7 +471,6 @@ export default function Dashboard() {
 
         <main className="max-w-6xl mx-auto p-4 mt-6 space-y-6">
           
-          {/* 🎂 BIRTHDAY BANNER — only shows if there are birthdays this month */}
           {monthBirthdays.length > 0 && (
             <div className="bg-gradient-to-r from-amber-50 to-pink-50 border-2 border-amber-300 rounded-2xl shadow-sm overflow-hidden">
               <div className="px-5 py-3 flex justify-between items-center bg-gradient-to-r from-amber-100/70 to-pink-100/70 border-b border-amber-200">
@@ -751,7 +812,6 @@ export default function Dashboard() {
             </>
           )}
 
-          {/* STUDENTS TAB */}
           {currentTab === 'students' && (
             <div className="bg-white/60 backdrop-blur-md rounded-2xl shadow-sm border-2 border-emerald-900/40 overflow-hidden">
               <div className="p-5 border-b border-slate-200/80 bg-emerald-900/90 text-white flex flex-col md:flex-row justify-between items-center gap-4">
@@ -857,7 +917,6 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* USERS MANAGEMENT TAB */}
           {currentTab === 'users' && role === 'admin' && (
             <div className="bg-white/60 backdrop-blur-md rounded-2xl shadow-sm border-2 border-emerald-900/40 overflow-hidden">
               <div className="p-5 border-b border-slate-200/80 bg-emerald-900/90 text-white">
@@ -915,8 +974,14 @@ export default function Dashboard() {
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="flex justify-center mb-4">
                   <div className="w-24 h-24 rounded-full border-2 border-dashed border-emerald-400 flex items-center justify-center bg-emerald-50/50 relative overflow-hidden">
-                    {photoFile ? <img src={URL.createObjectURL(photoFile)} className="w-full h-full object-cover" /> : existingPhotoUrl ? <img src={existingPhotoUrl} className="w-full h-full object-cover" /> : <span className="text-[10px] text-emerald-700 font-medium text-center px-2">Upload Photo</span>}
-                    <input type="file" accept="image/*" onChange={(e) => setPhotoFile(e.target.files?.[0] || null)} className="absolute inset-0 opacity-0 cursor-pointer" />
+                    {photoPreviewUrl ? (
+                      <img src={photoPreviewUrl} className="w-full h-full object-cover" />
+                    ) : existingPhotoUrl ? (
+                      <img src={existingPhotoUrl} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-[10px] text-emerald-700 font-medium text-center px-2">Upload Photo</span>
+                    )}
+                    <input type="file" accept="image/*" onChange={handlePhotoSelect} className="absolute inset-0 opacity-0 cursor-pointer" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
@@ -981,6 +1046,64 @@ export default function Dashboard() {
                   </button>
                 </div>
               </form>
+            </div>
+          </div>
+        )}
+
+        {/* CROP MODAL */}
+        {isCropModalOpen && rawImageUrl && (
+          <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border-2 border-emerald-900/40">
+              <div className="p-4 border-b border-slate-200 flex justify-between items-center">
+                <h3 className="text-base font-bold text-emerald-950">Adjust Photo</h3>
+                <button onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
+              </div>
+
+              <div className="relative w-full h-72 bg-slate-900">
+                <Cropper
+                  image={rawImageUrl}
+                  crop={crop}
+                  zoom={zoom}
+                  aspect={1}
+                  cropShape="round"
+                  showGrid={false}
+                  onCropChange={setCrop}
+                  onZoomChange={setZoom}
+                  onCropComplete={onCropComplete}
+                />
+              </div>
+
+              <div className="p-4 space-y-4">
+                <div>
+                  <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2 block">
+                    Zoom — drag the image to reposition
+                  </label>
+                  <input
+                    type="range"
+                    min={1}
+                    max={3}
+                    step={0.01}
+                    value={zoom}
+                    onChange={(e) => setZoom(parseFloat(e.target.value))}
+                    className="w-full accent-emerald-700"
+                  />
+                </div>
+
+                <div className="flex justify-end space-x-2 pt-2">
+                  <button
+                    onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); }}
+                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={applyCrop}
+                    className="px-5 py-2 bg-emerald-700 text-white font-semibold text-sm rounded-lg hover:bg-emerald-600 shadow"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
         )}
