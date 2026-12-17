@@ -553,22 +553,24 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                {/* BUILDING FILTER BUTTONS */}
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mr-1">Filter:</span>
-                  {(['ALL', 'B5', 'C2', 'B6'] as const).map(b => (
-                    <button
-                      key={b}
-                      onClick={() => setOccupancyBuildingFilter(b)}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-bold tracking-wide transition border-2 ${
-                        occupancyBuildingFilter === b
-                          ? 'bg-[#16304e] text-[#e8c874] border-[#16304e] shadow-sm'
-                          : 'bg-white/80 text-[#16304e] border-[#16304e]/20 hover:border-[#e8c874]'
-                      }`}
-                    >
-                      {b === 'ALL' ? 'All Buildings' : b === 'B6' ? 'B6 (Girls)' : `${b} (Boys)`}
-                    </button>
-                  ))}
+                {/* BUILDING FILTER BUTTONS - NEAT 2x2 ON MOBILE, 1x4 ON DESKTOP */}
+                <div className="bg-white/70 backdrop-blur-sm p-2.5 rounded-xl border border-[#16304e]/15">
+                  <p className="text-[10px] font-bold uppercase tracking-widest text-[#16304e]/70 mb-2 px-1">Filter by Building</p>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {(['ALL', 'B5', 'C2', 'B6'] as const).map(b => (
+                      <button
+                        key={b}
+                        onClick={() => setOccupancyBuildingFilter(b)}
+                        className={`w-full text-center px-3 py-2 rounded-lg text-xs font-bold tracking-wide transition border-2 ${
+                          occupancyBuildingFilter === b
+                            ? 'bg-[#16304e] text-[#e8c874] border-[#16304e] shadow-sm'
+                            : 'bg-white text-[#16304e] border-[#16304e]/20 hover:border-[#e8c874]'
+                        }`}
+                      >
+                        {b === 'ALL' ? 'All Buildings' : b === 'B6' ? 'B6 (Girls)' : `${b} (Boys)`}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
