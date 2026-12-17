@@ -5,6 +5,7 @@ import { createClient } from '@supabase/supabase-js';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import Cropper, { Area } from 'react-easy-crop';
+import moment from 'moment-hijri';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || "https://zrqhybxuebdahwvadqxd.supabase.co";
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpycWh5Ynh1ZWJkYWh3dmFkcXhkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxODAxNDksImV4cCI6MjExMjc1NjE0OX0.ZXpRInE0LDMa76nSDb08Y68p-5le6O0UOrDG3hyCknk";
@@ -28,7 +29,34 @@ function calculateAge(dob?: string): { years: number; months: number; text: stri
   return { years, months, text };
 }
 
-function isBirthdayThisMonth(dob?: string): { isThisMonth: boolean; day: number; turningAge: number } {
+function calculateHijriAge(dob?: string): { years: number; months: number; text: string } | null {
+  if (!dob) return null;
+  const birth = moment(dob, 'YYYY-MM-DD');
+  if (!birth.isValid()) return null;
+  const today = moment();
+  let years = today.iYear() - birth.iYear();
+  let months = today.iMonth() - birth.iMonth();
+  if (today.iDate() < birth.iDate()) months -= 1;
+  if (months < 0) { years -= 1; months += 12; }
+  const text = years > 0 ? `${years} yr${years > 1 ? 's' : ''}` : `${months} mo`;
+  return { years, months, text };
+}
+
+function formatHijriDate(d?: string): string {
+  if (!d) return 'N/A';
+  const m = moment(d, 'YYYY-MM-DD');
+  if (!m.isValid()) return 'N/A';
+  return m.format('iDD iMMMM iYYYY');
+}
+
+function formatGregorianDate(d?: string): string {
+  if (!d) return 'N/A';
+  const dt = new Date(d);
+  if (isNaN(dt.getTime())) return 'N/A';
+  return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function isBirthdayGregorianThisMonth(dob?: string): { isThisMonth: boolean; day: number; turningAge: number } {
   if (!dob) return { isThisMonth: false, day: 0, turningAge: 0 };
   const birth = new Date(dob);
   if (isNaN(birth.getTime())) return { isThisMonth: false, day: 0, turningAge: 0 };
@@ -38,11 +66,14 @@ function isBirthdayThisMonth(dob?: string): { isThisMonth: boolean; day: number;
   return { isThisMonth: true, day: birth.getDate(), turningAge };
 }
 
-function formatDate(d?: string): string {
-  if (!d) return 'N/A';
-  const dt = new Date(d);
-  if (isNaN(dt.getTime())) return 'N/A';
-  return dt.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+function isBirthdayHijriThisMonth(dob?: string): { isThisMonth: boolean; day: number; turningAge: number } {
+  if (!dob) return { isThisMonth: false, day: 0, turningAge: 0 };
+  const birth = moment(dob, 'YYYY-MM-DD');
+  if (!birth.isValid()) return { isThisMonth: false, day: 0, turningAge: 0 };
+  const today = moment();
+  if (birth.iMonth() !== today.iMonth()) return { isThisMonth: false, day: 0, turningAge: 0 };
+  const turningAge = today.iYear() - birth.iYear();
+  return { isThisMonth: true, day: birth.iDate(), turningAge };
 }
 
 // ============== CROP HELPER ==============
@@ -329,12 +360,14 @@ export default function Dashboard() {
     `maskan-saifee-students-${studentBuildingFilter === 'ALL' ? 'all' : studentBuildingFilter}-${new Date().toISOString().slice(0, 10)}`;
 
   function handleExportCSV() {
-    const headers = ['Laundry No', 'ITS No', 'Full Name', 'DOB', 'Age', 'Building', 'Room No', 'Bed No', 'Phone', 'Parent Name', 'Parent Phone', 'City'];
+    const headers = ['Laundry No', 'ITS No', 'Full Name', 'DOB (Hijri)', 'DOB (Gregorian)', 'Age (Hijri)', 'Age (Gregorian)', 'Building', 'Room No', 'Bed No', 'Phone', 'Parent Name', 'Parent Phone', 'City'];
     const rows = filteredStudents.map(s => {
-      const age = calculateAge(s.date_of_birth);
+      const hAge = calculateHijriAge(s.date_of_birth);
+      const gAge = calculateAge(s.date_of_birth);
       return [
         s.laundry_no, s.its_no, `"${(s.full_name || '').replace(/"/g, '""')}"`,
-        s.date_of_birth || '', age?.text || '',
+        formatHijriDate(s.date_of_birth), s.date_of_birth || '',
+        hAge?.text || '', gAge?.text || '',
         s.building, s.room_no, s.bed_no, s.phone || '', s.parent_name || '', s.parent_phone || '', s.city || ''
       ];
     });
@@ -349,11 +382,13 @@ export default function Dashboard() {
   }
 
   function handleExportExcel() {
-    const headers = ['Laundry No', 'ITS No', 'Full Name', 'DOB', 'Age', 'Building', 'Room No', 'Bed No', 'Phone', 'Parent Name', 'Parent Phone', 'City'];
+    const headers = ['Laundry No', 'ITS No', 'Full Name', 'DOB (Hijri)', 'DOB (Gregorian)', 'Age (Hijri)', 'Age (Gregorian)', 'Building', 'Room No', 'Bed No', 'Phone', 'Parent Name', 'Parent Phone', 'City'];
     const rows = filteredStudents.map(s => {
-      const age = calculateAge(s.date_of_birth);
+      const hAge = calculateHijriAge(s.date_of_birth);
+      const gAge = calculateAge(s.date_of_birth);
       return [
-        s.laundry_no, s.its_no, s.full_name, s.date_of_birth || '', age?.text || '',
+        s.laundry_no, s.its_no, s.full_name, formatHijriDate(s.date_of_birth), s.date_of_birth || '',
+        hAge?.text || '', gAge?.text || '',
         s.building, s.room_no, s.bed_no, s.phone || '', s.parent_name || '', s.parent_phone || '', s.city || ''
       ];
     });
@@ -383,15 +418,15 @@ export default function Dashboard() {
     );
 
     const tableData = filteredStudents.map(s => {
-      const age = calculateAge(s.date_of_birth);
+      const hAge = calculateHijriAge(s.date_of_birth);
       return [
-        s.laundry_no, s.its_no, s.full_name, s.date_of_birth || '-',
-        age?.text || '-', s.building, s.room_no, s.bed_no, s.phone || '-'
+        s.laundry_no, s.its_no, s.full_name, formatHijriDate(s.date_of_birth),
+        hAge?.text || '-', s.building, s.room_no, s.bed_no, s.phone || '-'
       ];
     });
 
     autoTable(doc, {
-      head: [['Laundry #', 'ITS No', 'Full Name', 'DOB', 'Age', 'Bldg', 'Room', 'Bed', 'Phone']],
+      head: [['Laundry #', 'ITS No', 'Full Name', 'DOB (Hijri)', 'Age (Hijri)', 'Bldg', 'Room', 'Bed', 'Phone']],
       body: tableData,
       startY: 25,
       styles: { fontSize: 8 },
@@ -411,11 +446,19 @@ export default function Dashboard() {
   const buildingsToShow = occupancyBuildingFilter === 'ALL' ? allBuildings : [occupancyBuildingFilter];
   const emptyBedsList = beds.filter(b => b.status === 'empty');
 
-  const monthBirthdays = students
-    .map(s => ({ student: s, ...isBirthdayThisMonth(s.date_of_birth) }))
+  // Birthday lists — both Gregorian and Hijri
+  const gregorianBirthdays = students
+    .map(s => ({ student: s, ...isBirthdayGregorianThisMonth(s.date_of_birth) }))
     .filter(x => x.isThisMonth)
     .sort((a, b) => a.day - b.day);
-  const currentMonthName = new Date().toLocaleString('default', { month: 'long' });
+
+  const hijriBirthdays = students
+    .map(s => ({ student: s, ...isBirthdayHijriThisMonth(s.date_of_birth) }))
+    .filter(x => x.isThisMonth)
+    .sort((a, b) => a.day - b.day);
+
+  const currentGregorianMonth = new Date().toLocaleString('default', { month: 'long' });
+  const currentHijriMonth = moment().format('iMMMM iYYYY');
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/30 text-slate-800 pb-10 relative">
@@ -472,49 +515,107 @@ export default function Dashboard() {
 
         <main className="max-w-6xl mx-auto p-4 mt-6 space-y-6">
           
-          {monthBirthdays.length > 0 && (
+          {/* BIRTHDAY BANNERS - Hijri + Gregorian */}
+          {(gregorianBirthdays.length > 0 || hijriBirthdays.length > 0) && (
             <div className="bg-gradient-to-r from-amber-50 to-yellow-50 border-2 border-[#e8c874] rounded-2xl shadow-sm overflow-hidden">
               <div className="px-5 py-3 flex justify-between items-center bg-gradient-to-r from-[#e8c874]/30 to-yellow-100/50 border-b border-[#e8c874]/60">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xl">🎂</span>
-                  <h3 className="text-sm font-bold text-[#16304e] tracking-wide">
-                    Birthdays in {currentMonthName} ({monthBirthdays.length})
-                  </h3>
+                  <h3 className="text-sm font-bold text-[#16304e] tracking-wide">Birthdays this month</h3>
+                  {gregorianBirthdays.length > 0 && (
+                    <span className="text-[10px] font-bold bg-[#16304e] text-[#e8c874] px-2 py-0.5 rounded-full">
+                      Gregorian: {gregorianBirthdays.length}
+                    </span>
+                  )}
+                  {hijriBirthdays.length > 0 && (
+                    <span className="text-[10px] font-bold bg-emerald-700 text-white px-2 py-0.5 rounded-full">
+                      Hijri: {hijriBirthdays.length}
+                    </span>
+                  )}
                 </div>
                 <button onClick={() => setShowBirthdays(!showBirthdays)} className="text-xs font-semibold text-[#16304e] hover:text-blue-900 underline">
                   {showBirthdays ? 'Hide' : 'Show'}
                 </button>
               </div>
               {showBirthdays && (
-                <div className="p-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-                  {monthBirthdays.map(({ student, day, turningAge }) => {
-                    const today = new Date();
-                    const isToday = day === today.getDate();
-                    return (
-                      <div
-                        key={student.id}
-                        className={`flex items-center space-x-3 p-3 rounded-xl border ${
-                          isToday ? 'bg-yellow-100 border-[#e8c874] shadow-md' : 'bg-white/90 border-[#e8c874]/40'
-                        }`}
-                      >
-                        {student.photo_url ? (
-                          <img src={student.photo_url} alt={student.full_name} className="w-11 h-11 rounded-full object-cover ring-2 ring-[#e8c874] shrink-0" />
-                        ) : (
-                          <div className="w-11 h-11 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] shrink-0">
-                            {student.full_name.charAt(0)}
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-[#16304e] truncate">{student.full_name}</p>
-                          <p className="text-[11px] text-slate-600 font-light">
-                            <span className="font-bold text-[#16304e]">{day} {currentMonthName}</span> • Turns <span className="font-bold text-amber-700">{turningAge}</span>
-                            {isToday && <span className="ml-1.5 text-[9px] font-black text-white bg-[#16304e] px-1.5 py-0.5 rounded">TODAY 🎉</span>}
-                          </p>
-                          <p className="text-[10px] text-slate-400">{student.room_no} • {student.building}</p>
-                        </div>
+                <div className="p-4 space-y-4">
+                  {gregorianBirthdays.length > 0 && (
+                    <div>
+                      <p className="text-[11px] font-bold text-[#16304e] uppercase tracking-wider mb-2 px-1">
+                        📅 Gregorian — {currentGregorianMonth}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                        {gregorianBirthdays.map(({ student, day, turningAge }) => {
+                          const today = new Date();
+                          const isToday = day === today.getDate();
+                          const hAge = calculateHijriAge(student.date_of_birth);
+                          return (
+                            <div
+                              key={student.id}
+                              className={`flex items-center space-x-3 p-3 rounded-xl border ${
+                                isToday ? 'bg-yellow-100 border-[#e8c874] shadow-md' : 'bg-white/90 border-[#e8c874]/40'
+                              }`}
+                            >
+                              {student.photo_url ? (
+                                <img src={student.photo_url} alt={student.full_name} className="w-11 h-11 rounded-full object-cover ring-2 ring-[#e8c874] shrink-0" />
+                              ) : (
+                                <div className="w-11 h-11 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] shrink-0">
+                                  {student.full_name.charAt(0)}
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-bold text-[#16304e] truncate">{student.full_name}</p>
+                                <p className="text-[11px] text-slate-600 font-light">
+                                  <span className="font-bold text-[#16304e]">{day} {currentGregorianMonth}</span> • Turns <span className="font-bold text-amber-700">{turningAge}</span>
+                                  {isToday && <span className="ml-1.5 text-[9px] font-black text-white bg-[#16304e] px-1.5 py-0.5 rounded">TODAY 🎉</span>}
+                                </p>
+                                <p className="text-[10px] text-slate-400">{student.room_no} • {student.building} • Hijri: {hAge?.text}</p>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
+                    </div>
+                  )}
+
+                  {hijriBirthdays.length > 0 && (
+                    <div>
+                      <p className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider mb-2 px-1">
+                        🌙 Hijri — {currentHijriMonth}
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                        {hijriBirthdays.map(({ student, day, turningAge }) => {
+                          const today = moment();
+                          const isToday = day === today.iDate();
+                          const gAge = calculateAge(student.date_of_birth);
+                          return (
+                            <div
+                              key={student.id}
+                              className={`flex items-center space-x-3 p-3 rounded-xl border ${
+                                isToday ? 'bg-emerald-100 border-emerald-500 shadow-md' : 'bg-white/90 border-emerald-300/60'
+                              }`}
+                            >
+                              {student.photo_url ? (
+                                <img src={student.photo_url} alt={student.full_name} className="w-11 h-11 rounded-full object-cover ring-2 ring-emerald-500 shrink-0" />
+                              ) : (
+                                <div className="w-11 h-11 rounded-full bg-emerald-700 text-white flex items-center justify-center font-bold text-base ring-2 ring-emerald-400 shrink-0">
+                                  {student.full_name.charAt(0)}
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-bold text-emerald-900 truncate">{student.full_name}</p>
+                                <p className="text-[11px] text-slate-600 font-light">
+                                  <span className="font-bold text-emerald-700">{day} {moment().format('iMMMM')}</span> • Turns <span className="font-bold text-emerald-800">{turningAge}</span>
+                                  {isToday && <span className="ml-1.5 text-[9px] font-black text-white bg-emerald-700 px-1.5 py-0.5 rounded">TODAY 🎉</span>}
+                                </p>
+                                <p className="text-[10px] text-slate-400">{student.room_no} • {student.building} • Greg: {gAge?.text}</p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -543,7 +644,6 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              {/* BUILDING FILTER + VIEW TOGGLE */}
               <div className="space-y-3 pt-4">
                 <div className="flex justify-between items-center flex-wrap gap-3">
                   <h2 className="text-xl font-semibold tracking-wide text-[#16304e]">Building Layout</h2>
@@ -553,7 +653,6 @@ export default function Dashboard() {
                   </div>
                 </div>
 
-                {/* BUILDING FILTER BUTTONS - NEAT 2x2 ON MOBILE, 1x4 ON DESKTOP */}
                 <div className="bg-white/70 backdrop-blur-sm p-2.5 rounded-xl border border-[#16304e]/15">
                   <p className="text-[10px] font-bold uppercase tracking-widest text-[#16304e]/70 mb-2 px-1">Filter by Building</p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -643,7 +742,7 @@ export default function Dashboard() {
                                       {enrichedBeds.map(bed => {
                                         const s = bed.student;
                                         if (bed.status === 'occupied' && s) {
-                                          const age = calculateAge(s.date_of_birth);
+                                          const hAge = calculateHijriAge(s.date_of_birth);
                                           return (
                                             <div
                                               key={bed.id}
@@ -662,7 +761,7 @@ export default function Dashboard() {
                                                   <p className="text-xs font-semibold text-[#16304e] break-words leading-snug">{s.full_name}</p>
                                                   <p className="text-[10px] text-slate-600 font-light mt-1">
                                                     Laundry: <span className="font-bold text-[#16304e]">#{s.laundry_no}</span>
-                                                    {age && <span className="ml-1.5 text-amber-700 font-bold">• {age.text}</span>}
+                                                    {hAge && <span className="ml-1.5 text-emerald-700 font-bold">• {hAge.text} (Hijri)</span>}
                                                   </p>
                                                 </div>
                                               </div>
@@ -777,7 +876,7 @@ export default function Dashboard() {
                                       {enrichedBeds.map((bed) => {
                                         const s = bed.student;
                                         if (bed.status === 'occupied' && s) {
-                                          const age = calculateAge(s.date_of_birth);
+                                          const hAge = calculateHijriAge(s.date_of_birth);
                                           return (
                                             <div 
                                               key={bed.id}
@@ -798,7 +897,7 @@ export default function Dashboard() {
                                                   </p>
                                                   <p className="text-[11px] text-slate-600 font-light mt-1">
                                                     Laundry: <span className="font-bold text-[#16304e]">#{s.laundry_no}</span>
-                                                    {age && <span className="ml-1.5 text-amber-700 font-bold">• {age.text}</span>}
+                                                    {hAge && <span className="ml-1.5 text-emerald-700 font-bold">• {hAge.text} (Hijri)</span>}
                                                   </p>
                                                 </div>
                                               </div>
@@ -899,14 +998,15 @@ export default function Dashboard() {
                       <th className="p-4 font-bold">Student</th>
                       <th className="p-4 font-bold">ITS No</th>
                       <th className="p-4 font-bold">Laundry No</th>
-                      <th className="p-4 font-bold">DOB / Age</th>
+                      <th className="p-4 font-bold">DOB / Age (Hijri & Greg)</th>
                       <th className="p-4 font-bold">Room / Bed</th>
                       <th className="p-4 font-bold">Phone</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/70">
                     {filteredStudents.map(s => {
-                      const age = calculateAge(s.date_of_birth);
+                      const hAge = calculateHijriAge(s.date_of_birth);
+                      const gAge = calculateAge(s.date_of_birth);
                       return (
                         <tr key={s.id} className="hover:bg-blue-50/50 transition">
                           <td className="p-4 flex items-center space-x-3">
@@ -918,8 +1018,14 @@ export default function Dashboard() {
                           <td className="p-4 text-slate-600 font-light text-sm">
                             {s.date_of_birth ? (
                               <>
-                                <span>{formatDate(s.date_of_birth)}</span>
-                                {age && <span className="block text-[11px] text-amber-700 font-bold mt-0.5">{age.text} old</span>}
+                                <div className="text-emerald-800">
+                                  <span className="font-medium">🌙 {formatHijriDate(s.date_of_birth)}</span>
+                                  {hAge && <span className="ml-1.5 text-[11px] font-bold text-emerald-700">({hAge.text})</span>}
+                                </div>
+                                <div className="text-slate-500 text-[11px] mt-0.5">
+                                  📅 {formatGregorianDate(s.date_of_birth)}
+                                  {gAge && <span className="ml-1.5 font-medium">({gAge.text})</span>}
+                                </div>
                               </>
                             ) : <span className="text-slate-300">-</span>}
                           </td>
@@ -1020,7 +1126,7 @@ export default function Dashboard() {
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Date of Birth</label>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Date of Birth (Gregorian)</label>
                     <input
                       type="date"
                       value={formData.date_of_birth}
@@ -1028,9 +1134,14 @@ export default function Dashboard() {
                       className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
                     />
                     {formData.date_of_birth && (
-                      <p className="text-[11px] text-amber-700 font-bold mt-1">
-                        Age: {calculateAge(formData.date_of_birth)?.text} old
-                      </p>
+                      <div className="text-[11px] mt-1 space-y-0.5">
+                        <p className="text-emerald-700 font-bold">
+                          🌙 Hijri: {formatHijriDate(formData.date_of_birth)} • {calculateHijriAge(formData.date_of_birth)?.text}
+                        </p>
+                        <p className="text-slate-600 font-medium">
+                          📅 Gregorian: {formatGregorianDate(formData.date_of_birth)} • {calculateAge(formData.date_of_birth)?.text}
+                        </p>
+                      </div>
                     )}
                   </div>
                   <div>
@@ -1151,11 +1262,24 @@ export default function Dashboard() {
                 <div className="bg-blue-50/40 p-4 rounded-xl border border-[#16304e]/20 mb-5 space-y-2">
                   <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Room</span><span className="text-[#16304e] font-bold">{profileBed.room_no}</span></div>
                   <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Bed</span><span className="text-[#16304e] font-bold">{profileBed.bed_no}</span></div>
-                  <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Date of Birth</span><span className="text-[#16304e] font-bold">{formatDate(profileStudent.date_of_birth)}</span></div>
+                  <div className="flex justify-between text-xs font-medium items-start">
+                    <span className="text-slate-500">DOB (Hijri)</span>
+                    <span className="text-emerald-800 font-bold text-right">🌙 {formatHijriDate(profileStudent.date_of_birth)}</span>
+                  </div>
+                  <div className="flex justify-between text-xs font-medium items-start">
+                    <span className="text-slate-500">DOB (Gregorian)</span>
+                    <span className="text-[#16304e] font-bold text-right">📅 {formatGregorianDate(profileStudent.date_of_birth)}</span>
+                  </div>
+                  {calculateHijriAge(profileStudent.date_of_birth) && (
+                    <div className="flex justify-between text-xs font-medium">
+                      <span className="text-slate-500">Hijri Age</span>
+                      <span className="text-emerald-700 font-bold">{calculateHijriAge(profileStudent.date_of_birth)?.text}</span>
+                    </div>
+                  )}
                   {calculateAge(profileStudent.date_of_birth) && (
                     <div className="flex justify-between text-xs font-medium">
-                      <span className="text-slate-500">Age</span>
-                      <span className="text-amber-700 font-bold">{calculateAge(profileStudent.date_of_birth)?.text} old</span>
+                      <span className="text-slate-500">Gregorian Age</span>
+                      <span className="text-[#16304e] font-bold">{calculateAge(profileStudent.date_of_birth)?.text}</span>
                     </div>
                   )}
                   <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Phone</span><span className="text-[#16304e] font-bold">{profileStudent.phone || 'N/A'}</span></div>
