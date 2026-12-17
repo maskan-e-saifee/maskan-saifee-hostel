@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -56,7 +56,7 @@ async function getCroppedImg(imageSrc: string, pixelCrop: Area): Promise<File> {
   });
 
   const canvas = document.createElement('canvas');
-  const size = 400; // Final square size (400x400)
+  const size = 500;
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
@@ -72,7 +72,7 @@ async function getCroppedImg(imageSrc: string, pixelCrop: Area): Promise<File> {
       if (blob) {
         resolve(new File([blob], 'cropped.jpg', { type: 'image/jpeg' }));
       }
-    }, 'image/jpeg', 0.9);
+    }, 'image/jpeg', 0.92);
   });
 }
 
@@ -97,7 +97,6 @@ export default function Dashboard() {
   const [profileStudent, setProfileStudent] = useState<Student | null>(null);
   const [showBirthdays, setShowBirthdays] = useState(true);
 
-  // Crop modal states
   const [isCropModalOpen, setIsCropModalOpen] = useState(false);
   const [crop, setCrop] = useState({ x: 0, y: 0 });
   const [zoom, setZoom] = useState(1);
@@ -193,7 +192,6 @@ export default function Dashboard() {
     setIsModalOpen(true); setProfileBed(null); setProfileStudent(null);
   }
 
-  // When user picks a photo, open crop modal
   function handlePhotoSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -396,7 +394,7 @@ export default function Dashboard() {
       body: tableData,
       startY: 25,
       styles: { fontSize: 8 },
-      headStyles: { fillColor: [6, 78, 59] },
+      headStyles: { fillColor: [22, 48, 78] },
       margin: { top: 25, left: 10, right: 10, bottom: 10 },
     });
 
@@ -418,50 +416,51 @@ export default function Dashboard() {
   const currentMonthName = new Date().toLocaleString('default', { month: 'long' });
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-emerald-50/40 text-slate-800 pb-10 relative">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/30 text-slate-800 pb-10 relative">
       
       <div className="fixed inset-0 pointer-events-none z-0 flex flex-col items-center justify-center overflow-hidden">
-        <img src="/maskan-calligraphy.png" alt="" className="w-[600px] max-w-[85vw] h-auto opacity-[0.12] select-none mb-8" />
-        <img src="/institute-logo.png" alt="" className="w-[260px] max-w-[50vw] h-auto opacity-[0.12] select-none" />
+        <img src="/maskan-calligraphy.png" alt="" className="w-[600px] max-w-[85vw] h-auto opacity-[0.10] select-none mb-8" />
+        <img src="/institute-logo.png" alt="" className="w-[260px] max-w-[50vw] h-auto opacity-[0.10] select-none" />
       </div>
 
       <div className="relative z-10">
         
-        <header className="bg-white/75 backdrop-blur-md border-b border-slate-200/60 sticky top-0 z-20 shadow-sm">
+        {/* NAVY HEADER */}
+        <header className="bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white shadow-lg sticky top-0 z-20">
           <div className="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center flex-wrap gap-2">
             <div className="flex items-center space-x-3">
-              <div className="w-11 h-11 rounded-lg bg-white shadow-sm border border-slate-100 flex items-center justify-center overflow-hidden">
-                <img src="/maskan-logo.png" alt="Maskan e Saifee" className="w-10 h-10 object-contain" />
+              <div className="w-11 h-11 rounded-lg bg-white shadow-md flex items-center justify-center overflow-hidden p-1">
+                <img src="/maskan-logo.png" alt="Maskan e Saifee" className="w-full h-full object-contain" />
               </div>
               <div>
-                <h1 className="text-lg font-light tracking-wide text-emerald-900">Maskan e Saifee</h1>
-                <p className="text-[9px] font-light tracking-[0.2em] text-slate-400 uppercase">Hostel Management</p>
+                <h1 className="text-lg font-semibold tracking-wide text-[#e8c874]">Maskan e Saifee</h1>
+                <p className="text-[9px] font-light tracking-[0.25em] text-blue-200 uppercase">Hostel Management</p>
               </div>
             </div>
             
-            <div className="flex bg-slate-100/80 p-1 rounded-lg">
-              <button onClick={() => setCurrentTab('dashboard')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'dashboard' ? 'bg-white text-emerald-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>Occupancy</button>
-              <button onClick={() => setCurrentTab('students')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'students' ? 'bg-white text-emerald-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>Students</button>
+            <div className="flex bg-[#0f243a]/70 p-1 rounded-lg">
+              <button onClick={() => setCurrentTab('dashboard')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'dashboard' ? 'bg-[#e8c874] text-[#16304e] shadow-sm font-semibold' : 'text-blue-100 hover:text-white'}`}>Occupancy</button>
+              <button onClick={() => setCurrentTab('students')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'students' ? 'bg-[#e8c874] text-[#16304e] shadow-sm font-semibold' : 'text-blue-100 hover:text-white'}`}>Students</button>
               {role === 'admin' && (
-                <button onClick={() => setCurrentTab('users')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'users' ? 'bg-white text-emerald-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>Users</button>
+                <button onClick={() => setCurrentTab('users')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'users' ? 'bg-[#e8c874] text-[#16304e] shadow-sm font-semibold' : 'text-blue-100 hover:text-white'}`}>Users</button>
               )}
             </div>
 
             <div className="flex items-center space-x-2">
               {role !== 'public' ? (
                 <>
-                  <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800 px-2 py-1 rounded">{role}: {username}</span>
+                  <span className="text-[10px] font-bold uppercase tracking-wider bg-[#e8c874] text-[#16304e] px-2.5 py-1 rounded">{role}: {username}</span>
                   {canAdd && (
-                    <button onClick={openAddModal} className="bg-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-medium tracking-wide shadow hover:bg-emerald-600 transition">
+                    <button onClick={openAddModal} className="bg-[#e8c874] text-[#16304e] px-4 py-2 rounded-lg text-xs font-bold tracking-wide shadow hover:bg-yellow-200 transition">
                       + Add Student
                     </button>
                   )}
-                  <button onClick={handleLogout} className="bg-red-50 text-red-600 px-3 py-2 rounded-lg text-xs font-medium border border-red-200 hover:bg-red-100 transition">
+                  <button onClick={handleLogout} className="bg-red-500/20 text-red-100 px-3 py-2 rounded-lg text-xs font-medium border border-red-400/40 hover:bg-red-500/30 transition">
                     Logout
                   </button>
                 </>
               ) : (
-                <button onClick={() => { setLoginError(''); setLoginUser(''); setLoginPass(''); setIsLoginModalOpen(true); }} className="bg-slate-800 text-white px-4 py-2 rounded-lg text-xs font-medium tracking-wide shadow hover:bg-slate-700 transition">
+                <button onClick={() => { setLoginError(''); setLoginUser(''); setLoginPass(''); setIsLoginModalOpen(true); }} className="bg-[#e8c874] text-[#16304e] px-4 py-2 rounded-lg text-xs font-bold tracking-wide shadow hover:bg-yellow-200 transition">
                   Login
                 </button>
               )}
@@ -472,15 +471,15 @@ export default function Dashboard() {
         <main className="max-w-6xl mx-auto p-4 mt-6 space-y-6">
           
           {monthBirthdays.length > 0 && (
-            <div className="bg-gradient-to-r from-amber-50 to-pink-50 border-2 border-amber-300 rounded-2xl shadow-sm overflow-hidden">
-              <div className="px-5 py-3 flex justify-between items-center bg-gradient-to-r from-amber-100/70 to-pink-100/70 border-b border-amber-200">
+            <div className="bg-gradient-to-r from-amber-50 to-yellow-50 border-2 border-[#e8c874] rounded-2xl shadow-sm overflow-hidden">
+              <div className="px-5 py-3 flex justify-between items-center bg-gradient-to-r from-[#e8c874]/30 to-yellow-100/50 border-b border-[#e8c874]/60">
                 <div className="flex items-center gap-2">
                   <span className="text-xl">🎂</span>
-                  <h3 className="text-sm font-bold text-amber-900 tracking-wide">
+                  <h3 className="text-sm font-bold text-[#16304e] tracking-wide">
                     Birthdays in {currentMonthName} ({monthBirthdays.length})
                   </h3>
                 </div>
-                <button onClick={() => setShowBirthdays(!showBirthdays)} className="text-xs font-semibold text-amber-800 hover:text-amber-950 underline">
+                <button onClick={() => setShowBirthdays(!showBirthdays)} className="text-xs font-semibold text-[#16304e] hover:text-blue-900 underline">
                   {showBirthdays ? 'Hide' : 'Show'}
                 </button>
               </div>
@@ -492,22 +491,22 @@ export default function Dashboard() {
                     return (
                       <div
                         key={student.id}
-                        className={`flex items-center space-x-2.5 p-2.5 rounded-xl border ${
-                          isToday ? 'bg-pink-100 border-pink-400 shadow-md' : 'bg-white/80 border-amber-200'
+                        className={`flex items-center space-x-3 p-3 rounded-xl border ${
+                          isToday ? 'bg-yellow-100 border-[#e8c874] shadow-md' : 'bg-white/90 border-[#e8c874]/40'
                         }`}
                       >
                         {student.photo_url ? (
-                          <img src={student.photo_url} alt={student.full_name} className="w-9 h-9 rounded-full object-cover border-2 border-pink-300 shrink-0" />
+                          <img src={student.photo_url} alt={student.full_name} className="w-11 h-11 rounded-full object-cover ring-2 ring-[#e8c874] shrink-0" />
                         ) : (
-                          <div className="w-9 h-9 rounded-full bg-pink-200 text-pink-800 flex items-center justify-center font-bold text-sm border-2 border-pink-300 shrink-0">
+                          <div className="w-11 h-11 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] shrink-0">
                             {student.full_name.charAt(0)}
                           </div>
                         )}
                         <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-slate-800 truncate">{student.full_name}</p>
+                          <p className="text-xs font-bold text-[#16304e] truncate">{student.full_name}</p>
                           <p className="text-[11px] text-slate-600 font-light">
-                            <span className="font-bold text-pink-700">{day} {currentMonthName}</span> • Turns <span className="font-bold text-amber-800">{turningAge}</span>
-                            {isToday && <span className="ml-1.5 text-[9px] font-black text-pink-700 bg-pink-200 px-1.5 py-0.5 rounded">TODAY 🎉</span>}
+                            <span className="font-bold text-[#16304e]">{day} {currentMonthName}</span> • Turns <span className="font-bold text-amber-700">{turningAge}</span>
+                            {isToday && <span className="ml-1.5 text-[9px] font-black text-white bg-[#16304e] px-1.5 py-0.5 rounded">TODAY 🎉</span>}
                           </p>
                           <p className="text-[10px] text-slate-400">{student.room_no} • {student.building}</p>
                         </div>
@@ -528,25 +527,25 @@ export default function Dashboard() {
           {currentTab === 'dashboard' && (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-white/65 backdrop-blur-md p-6 rounded-2xl shadow-sm border border-slate-200/60">
-                  <p className="text-slate-400 text-[10px] font-light uppercase tracking-widest mb-2">Total Capacity</p>
-                  <p className="text-4xl font-light text-slate-800">{totalBeds} <span className="text-sm font-light text-slate-400">beds</span></p>
+                <div className="bg-white/85 backdrop-blur-md p-6 rounded-2xl shadow-sm border border-[#16304e]/20">
+                  <p className="text-slate-400 text-[10px] font-semibold uppercase tracking-widest mb-2">Total Capacity</p>
+                  <p className="text-4xl font-light text-[#16304e]">{totalBeds} <span className="text-sm font-light text-slate-400">beds</span></p>
                 </div>
-                <div className="bg-white/65 backdrop-blur-md p-6 rounded-2xl shadow-sm border border-slate-200/60 border-l-2 border-l-red-400">
-                  <p className="text-slate-400 text-[10px] font-light uppercase tracking-widest mb-2">Occupied</p>
-                  <p className="text-4xl font-light text-red-500">{occupiedBeds} <span className="text-sm font-light text-slate-400">beds</span></p>
+                <div className="bg-white/85 backdrop-blur-md p-6 rounded-2xl shadow-sm border border-[#16304e]/20 border-l-4 border-l-red-500">
+                  <p className="text-slate-400 text-[10px] font-semibold uppercase tracking-widest mb-2">Occupied</p>
+                  <p className="text-4xl font-light text-red-600">{occupiedBeds} <span className="text-sm font-light text-slate-400">beds</span></p>
                 </div>
-                <div className="bg-white/65 backdrop-blur-md p-6 rounded-2xl shadow-sm border border-slate-200/60 border-l-2 border-l-emerald-500">
-                  <p className="text-slate-400 text-[10px] font-light uppercase tracking-widest mb-2">Available</p>
+                <div className="bg-white/85 backdrop-blur-md p-6 rounded-2xl shadow-sm border border-[#16304e]/20 border-l-4 border-l-[#e8c874]">
+                  <p className="text-slate-400 text-[10px] font-semibold uppercase tracking-widest mb-2">Available</p>
                   <p className="text-4xl font-light text-emerald-600">{emptyBeds} <span className="text-sm font-light text-slate-400">beds</span></p>
                 </div>
               </div>
 
               <div className="flex justify-between items-center pt-4">
-                <h2 className="text-xl font-light tracking-wide text-slate-700">Building Layout</h2>
-                <div className="flex bg-slate-200/60 backdrop-blur-sm p-1 rounded-lg">
-                  <button onClick={() => setViewMode('list')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${viewMode === 'list' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}>Occupants Grid</button>
-                  <button onClick={() => setViewMode('grid')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${viewMode === 'grid' ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}>Room Details</button>
+                <h2 className="text-xl font-semibold tracking-wide text-[#16304e]">Building Layout</h2>
+                <div className="flex bg-[#16304e]/10 p-1 rounded-lg">
+                  <button onClick={() => setViewMode('list')} className={`px-4 py-1.5 rounded-md text-xs font-semibold tracking-wide transition ${viewMode === 'list' ? 'bg-[#16304e] text-white shadow-sm' : 'text-[#16304e] hover:bg-white/50'}`}>Occupants Grid</button>
+                  <button onClick={() => setViewMode('grid')} className={`px-4 py-1.5 rounded-md text-xs font-semibold tracking-wide transition ${viewMode === 'grid' ? 'bg-[#16304e] text-white shadow-sm' : 'text-[#16304e] hover:bg-white/50'}`}>Room Details</button>
                 </div>
               </div>
 
@@ -557,10 +556,10 @@ export default function Dashboard() {
                 const flats = Array.from(new Set(buildingBeds.map((b) => b.flat_no))).sort();
 
                 return (
-                  <div key={building} className="bg-white/45 backdrop-blur-[2px] p-6 rounded-2xl shadow-sm border-2 border-emerald-900/40 mb-6">
-                    <h3 className="text-xl font-bold tracking-wide mb-5 text-emerald-900 border-b pb-2 flex items-center">
+                  <div key={building} className="bg-white/70 backdrop-blur-md p-6 rounded-2xl shadow-md border-2 border-[#16304e]/60 mb-6">
+                    <h3 className="text-xl font-bold tracking-wide mb-5 text-[#16304e] border-b-2 border-[#e8c874] pb-2 flex items-center">
                       {building} Occupants 
-                      <span className="ml-2 text-[10px] font-semibold uppercase tracking-widest text-emerald-800 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                      <span className="ml-3 text-[10px] font-bold uppercase tracking-widest text-[#16304e] bg-[#e8c874] px-2.5 py-0.5 rounded-full">
                         {building === 'B6' ? 'Girls Maskan' : 'Boys Maskan'}
                       </span>
                     </h3>
@@ -572,10 +571,10 @@ export default function Dashboard() {
                         const flatOccupied = flatBeds.filter(b => b.status === 'occupied').length;
 
                         return (
-                          <div key={flatNo} className="border-2 border-emerald-900/50 rounded-xl overflow-hidden bg-white/50">
-                            <div className="bg-emerald-900 text-white px-4 py-2.5 flex justify-between items-center">
+                          <div key={flatNo} className="border-2 border-[#16304e]/70 rounded-xl overflow-hidden bg-white/85 shadow-md">
+                            <div className="bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white px-4 py-3 flex justify-between items-center">
                               <h4 className="text-base font-bold tracking-wide">Flat {flatNo}</h4>
-                              <span className="text-[11px] font-bold bg-white text-emerald-950 px-2.5 py-0.5 rounded-full">
+                              <span className="text-[11px] font-bold bg-[#e8c874] text-[#16304e] px-3 py-1 rounded-full">
                                 {flatOccupied}/{flatBeds.length} Occupied
                               </span>
                             </div>
@@ -594,17 +593,17 @@ export default function Dashboard() {
                                 }));
 
                                 return (
-                                  <div key={roomNo} className={`p-3 rounded-lg border-2 ${isSingle ? 'border-blue-300 bg-blue-50/30' : 'border-slate-300 bg-white/70'}`}>
-                                    <div className="flex justify-between items-center mb-2">
+                                  <div key={roomNo} className={`p-3 rounded-lg border-2 ${isSingle ? 'border-[#e8c874] bg-amber-50/40' : 'border-[#16304e]/25 bg-white'}`}>
+                                    <div className="flex justify-between items-center mb-2.5">
                                       <div className="flex items-center space-x-2">
-                                        <span className="text-sm font-extrabold text-slate-800">{roomNo}</span>
+                                        <span className="text-base font-extrabold text-[#16304e]">{roomNo}</span>
                                         {isSingle && (
-                                          <span className="text-[9px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100 px-1.5 py-0.5 rounded">
+                                          <span className="text-[9px] font-bold uppercase tracking-wider text-[#16304e] bg-[#e8c874] px-2 py-0.5 rounded">
                                             Single
                                           </span>
                                         )}
                                       </div>
-                                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                                      <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
                                         isFullRoom 
                                           ? 'bg-red-100 text-red-700' 
                                           : isEmptyRoom 
@@ -615,7 +614,7 @@ export default function Dashboard() {
                                       </span>
                                     </div>
 
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                       {enrichedBeds.map(bed => {
                                         const s = bed.student;
                                         if (bed.status === 'occupied' && s) {
@@ -624,25 +623,26 @@ export default function Dashboard() {
                                             <div
                                               key={bed.id}
                                               onClick={() => openProfileModal(bed)}
-                                              className="flex items-start justify-between gap-2 p-2.5 rounded-lg bg-white border border-red-300 shadow-sm cursor-pointer transition hover:shadow"
+                                              className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-gradient-to-br from-white to-blue-50/50 border-2 border-[#16304e]/30 shadow-sm cursor-pointer transition-all hover:shadow-lg hover:border-[#e8c874]"
                                             >
-                                              <div className="flex items-start space-x-2 min-w-0 flex-1">
+                                              <div className="flex items-center space-x-3 min-w-0 flex-1">
+                                                {/* LARGER PHOTO WITH GOLD RING */}
                                                 {s.photo_url ? (
-                                                  <img src={s.photo_url} alt={s.full_name} className="w-8 h-8 rounded-full object-cover border border-red-300 shrink-0 mt-0.5" />
+                                                  <img src={s.photo_url} alt={s.full_name} className="w-12 h-12 rounded-full object-cover ring-2 ring-[#e8c874] ring-offset-1 shrink-0" />
                                                 ) : (
-                                                  <div className="w-8 h-8 rounded-full bg-red-100 text-red-600 flex items-center justify-center font-bold text-xs border border-red-200 shrink-0 mt-0.5">
+                                                  <div className="w-12 h-12 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] ring-offset-1 shrink-0">
                                                     {s.full_name.charAt(0)}
                                                   </div>
                                                 )}
                                                 <div className="min-w-0 flex-1">
-                                                  <p className="text-xs font-semibold text-slate-900 break-words leading-snug">{s.full_name}</p>
-                                                  <p className="text-[10px] text-slate-500 font-light mt-0.5">
-                                                    Laundry: <span className="font-bold text-emerald-700">#{s.laundry_no}</span>
+                                                  <p className="text-xs font-semibold text-[#16304e] break-words leading-snug">{s.full_name}</p>
+                                                  <p className="text-[10px] text-slate-600 font-light mt-1">
+                                                    Laundry: <span className="font-bold text-[#16304e]">#{s.laundry_no}</span>
                                                     {age && <span className="ml-1.5 text-amber-700 font-bold">• {age.text}</span>}
                                                   </p>
                                                 </div>
                                               </div>
-                                              <span className="px-1.5 py-0.5 bg-red-500 text-white text-[9px] font-bold rounded shrink-0">
+                                              <span className="px-2 py-1 bg-[#16304e] text-[#e8c874] text-[10px] font-black rounded-md shrink-0">
                                                 {bed.bed_no}
                                               </span>
                                             </div>
@@ -651,10 +651,10 @@ export default function Dashboard() {
                                           return (
                                             <div
                                               key={bed.id}
-                                              className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50/70 border border-dashed border-emerald-400 min-h-[52px]"
+                                              className="flex items-center justify-between p-2.5 rounded-xl bg-[#e8c874]/10 border-2 border-dashed border-[#e8c874] min-h-[64px]"
                                             >
-                                              <span className="text-[11px] text-emerald-800 font-medium">Empty Space</span>
-                                              <span className="px-2 py-0.5 bg-white border border-emerald-500 text-emerald-800 text-[10px] font-bold rounded">
+                                              <span className="text-xs text-[#16304e] font-medium">Empty Space</span>
+                                              <span className="px-2.5 py-1 bg-white border-2 border-[#e8c874] text-[#16304e] text-[11px] font-bold rounded-md">
                                                 {bed.bed_no}
                                               </span>
                                             </div>
@@ -681,10 +681,10 @@ export default function Dashboard() {
                 const flats = Array.from(new Set(buildingBeds.map((b) => b.flat_no))).sort();
 
                 return (
-                  <div key={building} className="bg-white/35 backdrop-blur-[2px] p-6 rounded-2xl shadow-sm border border-slate-200/60 mb-6">
-                    <h3 className="text-2xl font-bold tracking-wide mb-6 text-emerald-950 border-b-2 border-emerald-900/20 pb-3 flex items-center">
+                  <div key={building} className="bg-white/70 backdrop-blur-md p-6 rounded-2xl shadow-md border-2 border-[#16304e]/60 mb-6">
+                    <h3 className="text-2xl font-bold tracking-wide mb-6 text-[#16304e] border-b-2 border-[#e8c874] pb-3 flex items-center">
                       {building} 
-                      <span className="ml-3 text-xs font-semibold uppercase tracking-widest text-emerald-800 bg-emerald-100/80 px-3 py-1 rounded-full">
+                      <span className="ml-3 text-xs font-bold uppercase tracking-widest text-[#16304e] bg-[#e8c874] px-3 py-1 rounded-full">
                         {building === 'B6' ? 'Girls Maskan' : 'Boys Maskan'}
                       </span>
                     </h3>
@@ -696,10 +696,10 @@ export default function Dashboard() {
                         const flatOccupied = flatBeds.filter(b => b.status === 'occupied').length;
 
                         return (
-                          <div key={flatNo} className="border-2 border-emerald-900/50 rounded-2xl overflow-hidden bg-white/45 shadow-md backdrop-blur-[2px]">
-                            <div className="bg-emerald-900 text-white px-5 py-3.5 border-b-2 border-emerald-950 flex justify-between items-center">
-                              <h4 className="text-xl font-bold tracking-wide text-white">Flat {flatNo}</h4>
-                              <span className="text-xs font-bold text-emerald-950 bg-white px-3 py-1 rounded-full shadow-sm">
+                          <div key={flatNo} className="border-2 border-[#16304e]/70 rounded-2xl overflow-hidden bg-white/85 shadow-md">
+                            <div className="bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white px-5 py-3.5 flex justify-between items-center">
+                              <h4 className="text-xl font-bold tracking-wide text-[#e8c874]">Flat {flatNo}</h4>
+                              <span className="text-xs font-bold text-[#16304e] bg-[#e8c874] px-3 py-1 rounded-full shadow-sm">
                                 {flatOccupied}/{flatBeds.length} Occupied
                               </span>
                             </div>
@@ -724,16 +724,16 @@ export default function Dashboard() {
                                     className={`p-3.5 rounded-xl border-2 flex flex-col shadow-sm ${
                                       isLastOddRoom ? 'sm:col-span-2' : ''
                                     } ${
-                                      isSingle ? 'border-blue-500/70 bg-blue-50/40' : 'border-slate-500/60 bg-white/50'
+                                      isSingle ? 'border-[#e8c874] bg-amber-50/40' : 'border-[#16304e]/30 bg-white/80'
                                     }`}
                                   >
-                                    <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-300/70">
-                                      <span className="text-base font-extrabold text-slate-900 tracking-wide">
+                                    <div className="flex justify-between items-center mb-3 pb-2 border-b border-[#16304e]/20">
+                                      <span className="text-base font-extrabold text-[#16304e] tracking-wide">
                                         {roomNo}
                                       </span>
                                       <div className="flex items-center space-x-2">
                                         {isSingle && (
-                                          <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-100 px-2 py-0.5 rounded">
+                                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#16304e] bg-[#e8c874] px-2 py-0.5 rounded">
                                             Single
                                           </span>
                                         )}
@@ -758,27 +758,27 @@ export default function Dashboard() {
                                             <div 
                                               key={bed.id}
                                               onClick={() => openProfileModal(bed)}
-                                              className="flex items-start justify-between gap-2.5 p-2.5 rounded-lg bg-white hover:bg-white border border-red-300 shadow-sm cursor-pointer transition hover:shadow min-h-[64px]"
+                                              className="flex items-center justify-between gap-3 p-3 rounded-xl bg-gradient-to-br from-white to-blue-50/50 border-2 border-[#16304e]/30 shadow-sm cursor-pointer transition-all hover:shadow-lg hover:border-[#e8c874] min-h-[76px]"
                                             >
-                                              <div className="flex items-start space-x-2.5 min-w-0 flex-1">
+                                              <div className="flex items-center space-x-3 min-w-0 flex-1">
                                                 {s.photo_url ? (
-                                                  <img src={s.photo_url} alt={s.full_name} className="w-9 h-9 rounded-full object-cover border border-red-300 shrink-0 mt-0.5" />
+                                                  <img src={s.photo_url} alt={s.full_name} className="w-12 h-12 rounded-full object-cover ring-2 ring-[#e8c874] ring-offset-1 shrink-0" />
                                                 ) : (
-                                                  <div className="w-9 h-9 rounded-full bg-red-100 text-red-600 flex items-center justify-center font-bold text-sm border border-red-200 shrink-0 mt-0.5">
+                                                  <div className="w-12 h-12 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] ring-offset-1 shrink-0">
                                                     {s.full_name.charAt(0)}
                                                   </div>
                                                 )}
                                                 <div className="min-w-0 flex-1">
-                                                  <p className="text-xs font-semibold text-slate-900 whitespace-normal break-words leading-snug">
+                                                  <p className="text-xs font-semibold text-[#16304e] whitespace-normal break-words leading-snug">
                                                     {s.full_name}
                                                   </p>
-                                                  <p className="text-[11px] text-slate-500 font-light mt-1">
-                                                    Laundry: <span className="font-bold text-emerald-700">#{s.laundry_no}</span>
+                                                  <p className="text-[11px] text-slate-600 font-light mt-1">
+                                                    Laundry: <span className="font-bold text-[#16304e]">#{s.laundry_no}</span>
                                                     {age && <span className="ml-1.5 text-amber-700 font-bold">• {age.text}</span>}
                                                   </p>
                                                 </div>
                                               </div>
-                                              <span className="px-2 py-0.5 bg-red-500 text-white text-[10px] font-bold rounded shrink-0 mt-0.5">
+                                              <span className="px-2.5 py-1 bg-[#16304e] text-[#e8c874] text-[10px] font-black rounded-md shrink-0">
                                                 Bed {bed.bed_no}
                                               </span>
                                             </div>
@@ -787,10 +787,10 @@ export default function Dashboard() {
                                           return (
                                             <div 
                                               key={bed.id}
-                                              className="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50/70 border border-dashed border-emerald-400 min-h-[64px]"
+                                              className="flex items-center justify-between p-3 rounded-xl bg-[#e8c874]/10 border-2 border-dashed border-[#e8c874] min-h-[76px]"
                                             >
-                                              <span className="text-xs text-emerald-800 font-medium">Empty Space</span>
-                                              <span className="px-2.5 py-0.5 bg-white border border-emerald-500 text-emerald-800 text-[11px] font-bold rounded">
+                                              <span className="text-xs text-[#16304e] font-medium">Empty Space</span>
+                                              <span className="px-2.5 py-1 bg-white border-2 border-[#e8c874] text-[#16304e] text-[11px] font-bold rounded-md">
                                                 Bed {bed.bed_no}
                                               </span>
                                             </div>
@@ -813,27 +813,27 @@ export default function Dashboard() {
           )}
 
           {currentTab === 'students' && (
-            <div className="bg-white/60 backdrop-blur-md rounded-2xl shadow-sm border-2 border-emerald-900/40 overflow-hidden">
-              <div className="p-5 border-b border-slate-200/80 bg-emerald-900/90 text-white flex flex-col md:flex-row justify-between items-center gap-4">
+            <div className="bg-white/80 backdrop-blur-md rounded-2xl shadow-md border-2 border-[#16304e]/60 overflow-hidden">
+              <div className="p-5 border-b border-[#16304e]/30 bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white flex flex-col md:flex-row justify-between items-center gap-4">
                 <div className="flex items-center gap-3">
-                  <h2 className="text-lg font-bold tracking-wide text-white">
+                  <h2 className="text-lg font-bold tracking-wide text-[#e8c874]">
                     Active Students
-                    <span className="text-xs font-bold bg-white text-emerald-900 px-2.5 py-1 rounded-full ml-2">
+                    <span className="text-xs font-bold bg-[#e8c874] text-[#16304e] px-2.5 py-1 rounded-full ml-2">
                       {filteredStudents.length}
                     </span>
                   </h2>
                 </div>
                 
                 <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
-                  <div className="flex bg-emerald-950/60 p-1 rounded-lg">
+                  <div className="flex bg-[#0f243a]/70 p-1 rounded-lg">
                     {(['ALL', 'B5', 'C2', 'B6'] as const).map(b => (
                       <button
                         key={b}
                         onClick={() => setStudentBuildingFilter(b)}
                         className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
                           studentBuildingFilter === b
-                            ? 'bg-white text-emerald-900 shadow-sm'
-                            : 'text-emerald-100 hover:text-white'
+                            ? 'bg-[#e8c874] text-[#16304e] shadow-sm'
+                            : 'text-blue-100 hover:text-white'
                         }`}
                       >
                         {b === 'ALL' ? 'All' : b === 'B6' ? 'B6 (Girls)' : `${b} (Boys)`}
@@ -846,23 +846,23 @@ export default function Dashboard() {
                     placeholder="Search Name, ITS, or Laundry No..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="border border-slate-300 rounded-lg px-4 py-2 text-sm font-light w-full md:w-64 focus:ring-2 focus:ring-emerald-400 focus:outline-none bg-white text-slate-800"
+                    className="border border-blue-200/50 rounded-lg px-4 py-2 text-sm font-light w-full md:w-64 focus:ring-2 focus:ring-[#e8c874] focus:outline-none bg-white text-[#16304e]"
                   />
                 </div>
               </div>
 
-              <div className="px-5 py-3 border-b border-slate-200/80 bg-white/50 flex justify-between items-center flex-wrap gap-2">
-                <span className="text-xs text-slate-500 font-medium">
-                  Exporting <span className="font-bold text-emerald-800">{filteredStudents.length}</span> students ({studentBuildingFilter === 'ALL' ? 'All Buildings' : studentBuildingFilter})
+              <div className="px-5 py-3 border-b border-[#16304e]/20 bg-blue-50/50 flex justify-between items-center flex-wrap gap-2">
+                <span className="text-xs text-slate-600 font-medium">
+                  Exporting <span className="font-bold text-[#16304e]">{filteredStudents.length}</span> students ({studentBuildingFilter === 'ALL' ? 'All Buildings' : studentBuildingFilter})
                 </span>
                 <div className="flex gap-2">
-                  <button onClick={handleExportCSV} className="px-3 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold hover:bg-emerald-100 transition">
+                  <button onClick={handleExportCSV} className="px-3 py-1.5 bg-white text-[#16304e] border-2 border-[#16304e]/30 rounded-lg text-xs font-semibold hover:bg-blue-50 transition">
                     ⬇ Export CSV
                   </button>
-                  <button onClick={handleExportExcel} className="px-3 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold hover:bg-emerald-100 transition">
+                  <button onClick={handleExportExcel} className="px-3 py-1.5 bg-white text-[#16304e] border-2 border-[#16304e]/30 rounded-lg text-xs font-semibold hover:bg-blue-50 transition">
                     ⬇ Export Excel
                   </button>
-                  <button onClick={handleExportPDF} className="px-3 py-1.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg text-xs font-semibold hover:bg-emerald-100 transition">
+                  <button onClick={handleExportPDF} className="px-3 py-1.5 bg-white text-[#16304e] border-2 border-[#16304e]/30 rounded-lg text-xs font-semibold hover:bg-blue-50 transition">
                     ⬇ Export PDF
                   </button>
                 </div>
@@ -871,7 +871,7 @@ export default function Dashboard() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-white/70 text-slate-600 text-[10px] uppercase tracking-widest border-b border-slate-300">
+                    <tr className="bg-[#16304e]/5 text-[#16304e] text-[10px] uppercase tracking-widest border-b border-[#16304e]/20">
                       <th className="p-4 font-bold">Student</th>
                       <th className="p-4 font-bold">ITS No</th>
                       <th className="p-4 font-bold">Laundry No</th>
@@ -884,13 +884,13 @@ export default function Dashboard() {
                     {filteredStudents.map(s => {
                       const age = calculateAge(s.date_of_birth);
                       return (
-                        <tr key={s.id} className="hover:bg-white/80 transition">
+                        <tr key={s.id} className="hover:bg-blue-50/50 transition">
                           <td className="p-4 flex items-center space-x-3">
-                            {s.photo_url ? <img src={s.photo_url} alt={s.full_name} className="w-9 h-9 rounded-full object-cover border border-slate-300" /> : <div className="w-9 h-9 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center font-bold text-sm border border-emerald-200">{s.full_name.charAt(0)}</div>}
-                            <span className="font-semibold text-slate-800 text-sm tracking-wide">{s.full_name}</span>
+                            {s.photo_url ? <img src={s.photo_url} alt={s.full_name} className="w-12 h-12 rounded-full object-cover ring-2 ring-[#e8c874] shadow-sm" /> : <div className="w-12 h-12 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] shadow-sm">{s.full_name.charAt(0)}</div>}
+                            <span className="font-semibold text-[#16304e] text-sm tracking-wide">{s.full_name}</span>
                           </td>
                           <td className="p-4 text-slate-600 font-medium text-sm">{s.its_no}</td>
-                          <td className="p-4"><span className="bg-emerald-50 text-emerald-800 px-2.5 py-1 rounded-md font-bold text-xs border border-emerald-200">#{s.laundry_no}</span></td>
+                          <td className="p-4"><span className="bg-[#e8c874]/40 text-[#16304e] px-2.5 py-1 rounded-md font-bold text-xs border border-[#e8c874]">#{s.laundry_no}</span></td>
                           <td className="p-4 text-slate-600 font-light text-sm">
                             {s.date_of_birth ? (
                               <>
@@ -918,28 +918,28 @@ export default function Dashboard() {
           )}
 
           {currentTab === 'users' && role === 'admin' && (
-            <div className="bg-white/60 backdrop-blur-md rounded-2xl shadow-sm border-2 border-emerald-900/40 overflow-hidden">
-              <div className="p-5 border-b border-slate-200/80 bg-emerald-900/90 text-white">
-                <h2 className="text-lg font-bold tracking-wide text-white">Manage Users</h2>
+            <div className="bg-white/80 backdrop-blur-md rounded-2xl shadow-md border-2 border-[#16304e]/60 overflow-hidden">
+              <div className="p-5 border-b border-[#16304e]/30 bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white">
+                <h2 className="text-lg font-bold tracking-wide text-[#e8c874]">Manage Users</h2>
               </div>
 
-              <div className="p-5 border-b border-slate-200/80 bg-white/60">
-                <h3 className="text-sm font-bold text-slate-700 mb-3">Create New User</h3>
+              <div className="p-5 border-b border-[#16304e]/20 bg-blue-50/40">
+                <h3 className="text-sm font-bold text-[#16304e] mb-3">Create New User</h3>
                 <form onSubmit={handleCreateUser} className="grid grid-cols-1 md:grid-cols-4 gap-3">
-                  <input required type="text" placeholder="Username" value={newUser.username} onChange={e => setNewUser({...newUser, username: e.target.value})} className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
-                  <input required type="password" placeholder="Password" value={newUser.password} onChange={e => setNewUser({...newUser, password: e.target.value})} className="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
-                  <select value={newUser.role} onChange={e => setNewUser({...newUser, role: e.target.value})} className="border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                  <input required type="text" placeholder="Username" value={newUser.username} onChange={e => setNewUser({...newUser, username: e.target.value})} className="border border-[#16304e]/30 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#e8c874] focus:outline-none bg-white" />
+                  <input required type="password" placeholder="Password" value={newUser.password} onChange={e => setNewUser({...newUser, password: e.target.value})} className="border border-[#16304e]/30 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#e8c874] focus:outline-none bg-white" />
+                  <select value={newUser.role} onChange={e => setNewUser({...newUser, role: e.target.value})} className="border border-[#16304e]/30 rounded-lg px-3 py-2 text-sm bg-white focus:ring-2 focus:ring-[#e8c874] focus:outline-none">
                     <option value="user">User (Add bed only)</option>
                     <option value="admin">Admin (Full access)</option>
                   </select>
-                  <button type="submit" className="bg-emerald-700 text-white font-semibold text-sm rounded-lg hover:bg-emerald-600 px-4 py-2 shadow">+ Create</button>
+                  <button type="submit" className="bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] px-4 py-2 shadow">+ Create</button>
                 </form>
               </div>
 
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="bg-white/70 text-slate-600 text-[10px] uppercase tracking-widest border-b border-slate-300">
+                    <tr className="bg-[#16304e]/5 text-[#16304e] text-[10px] uppercase tracking-widest border-b border-[#16304e]/20">
                       <th className="p-4 font-bold">Username</th>
                       <th className="p-4 font-bold">Role</th>
                       <th className="p-4 font-bold">Actions</th>
@@ -947,9 +947,9 @@ export default function Dashboard() {
                   </thead>
                   <tbody className="divide-y divide-slate-200/70">
                     {users.map(u => (
-                      <tr key={u.id} className="hover:bg-white/80">
-                        <td className="p-4 font-semibold text-slate-800 text-sm">{u.username}</td>
-                        <td className="p-4"><span className={`px-2 py-1 rounded text-xs font-bold ${u.role === 'admin' ? 'bg-emerald-100 text-emerald-800' : 'bg-blue-100 text-blue-800'}`}>{u.role}</span></td>
+                      <tr key={u.id} className="hover:bg-blue-50/50">
+                        <td className="p-4 font-semibold text-[#16304e] text-sm">{u.username}</td>
+                        <td className="p-4"><span className={`px-2.5 py-1 rounded text-xs font-bold ${u.role === 'admin' ? 'bg-[#16304e] text-[#e8c874]' : 'bg-blue-100 text-blue-800'}`}>{u.role}</span></td>
                         <td className="p-4">
                           <button onClick={() => handleDeleteUser(u.id, u.username)} className="text-xs text-red-600 hover:text-red-800 font-semibold">Delete</button>
                         </td>
@@ -965,43 +965,43 @@ export default function Dashboard() {
         {/* ADD/EDIT MODAL */}
         {isModalOpen && (
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto border-2 border-emerald-900/40">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto border-2 border-[#16304e]/40">
               <div className="flex justify-between items-center mb-6">
-                <h2 className="text-xl font-bold tracking-wide text-emerald-950">{editingStudentId ? 'Edit Student Profile' : 'Add New Student'}</h2>
+                <h2 className="text-xl font-bold tracking-wide text-[#16304e]">{editingStudentId ? 'Edit Student Profile' : 'Add New Student'}</h2>
                 <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
               </div>
               {errorMsg && <div className="bg-red-50 text-red-600 p-3 rounded-lg mb-4 text-sm font-medium border border-red-200">{errorMsg}</div>}
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="flex justify-center mb-4">
-                  <div className="w-24 h-24 rounded-full border-2 border-dashed border-emerald-400 flex items-center justify-center bg-emerald-50/50 relative overflow-hidden">
+                  <div className="w-28 h-28 rounded-full border-2 border-dashed border-[#e8c874] flex items-center justify-center bg-amber-50/50 relative overflow-hidden">
                     {photoPreviewUrl ? (
                       <img src={photoPreviewUrl} className="w-full h-full object-cover" />
                     ) : existingPhotoUrl ? (
                       <img src={existingPhotoUrl} className="w-full h-full object-cover" />
                     ) : (
-                      <span className="text-[10px] text-emerald-700 font-medium text-center px-2">Upload Photo</span>
+                      <span className="text-[10px] text-[#16304e] font-medium text-center px-2">Upload Photo</span>
                     )}
                     <input type="file" accept="image/*" onChange={handlePhotoSelect} className="absolute inset-0 opacity-0 cursor-pointer" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">ITS Number</label>
-                    <input required type="text" value={formData.its_no} onChange={e => setFormData({...formData, its_no: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">ITS Number</label>
+                    <input required type="text" value={formData.its_no} onChange={e => setFormData({...formData, its_no: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">Full Name</label>
-                    <input required type="text" value={formData.full_name} onChange={e => setFormData({...formData, full_name: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Full Name</label>
+                    <input required type="text" value={formData.full_name} onChange={e => setFormData({...formData, full_name: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">Date of Birth</label>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Date of Birth</label>
                     <input
                       type="date"
                       value={formData.date_of_birth}
                       onChange={e => setFormData({...formData, date_of_birth: e.target.value})}
-                      className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                      className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
                     />
                     {formData.date_of_birth && (
                       <p className="text-[11px] text-amber-700 font-bold mt-1">
@@ -1010,28 +1010,28 @@ export default function Dashboard() {
                     )}
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">City</label>
-                    <input type="text" value={formData.city} onChange={e => setFormData({...formData, city: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">City</label>
+                    <input type="text" value={formData.city} onChange={e => setFormData({...formData, city: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">Phone</label>
-                    <input type="tel" value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Phone</label>
+                    <input type="tel" value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                   </div>
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">Parent Name</label>
-                    <input type="text" value={formData.parent_name} onChange={e => setFormData({...formData, parent_name: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Parent Name</label>
+                    <input type="text" value={formData.parent_name} onChange={e => setFormData({...formData, parent_name: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                   </div>
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">Parent Phone</label>
-                  <input type="tel" value={formData.parent_phone} onChange={e => setFormData({...formData, parent_phone: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none" />
+                  <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Parent Phone</label>
+                  <input type="tel" value={formData.parent_phone} onChange={e => setFormData({...formData, parent_phone: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                 </div>
                 {!editingStudentId && (
                   <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">Allot Bed</label>
-                    <select required value={formData.selected_bed} onChange={e => setFormData({...formData, selected_bed: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none bg-white">
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Allot Bed</label>
+                    <select required value={formData.selected_bed} onChange={e => setFormData({...formData, selected_bed: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none bg-white">
                       <option value="">-- Select an empty bed --</option>
                       {emptyBedsList.map(bed => (
                         <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
@@ -1041,7 +1041,7 @@ export default function Dashboard() {
                 )}
                 <div className="pt-6 flex justify-end space-x-3">
                   <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 border border-slate-300 rounded-lg text-slate-700 font-medium text-sm hover:bg-slate-50 transition">Cancel</button>
-                  <button type="submit" disabled={isSubmitting} className="px-5 py-2.5 bg-emerald-700 text-white font-semibold text-sm tracking-wide rounded-lg hover:bg-emerald-600 disabled:opacity-50 transition shadow">
+                  <button type="submit" disabled={isSubmitting} className="px-5 py-2.5 bg-[#16304e] text-[#e8c874] font-bold text-sm tracking-wide rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 transition shadow">
                     {isSubmitting ? 'Saving...' : (editingStudentId ? 'Update Profile' : 'Save & Allot Bed')}
                   </button>
                 </div>
@@ -1053,9 +1053,9 @@ export default function Dashboard() {
         {/* CROP MODAL */}
         {isCropModalOpen && rawImageUrl && (
           <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border-2 border-emerald-900/40">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border-2 border-[#16304e]/40">
               <div className="p-4 border-b border-slate-200 flex justify-between items-center">
-                <h3 className="text-base font-bold text-emerald-950">Adjust Photo</h3>
+                <h3 className="text-base font-bold text-[#16304e]">Adjust Photo</h3>
                 <button onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
               </div>
 
@@ -1075,7 +1075,7 @@ export default function Dashboard() {
 
               <div className="p-4 space-y-4">
                 <div>
-                  <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider mb-2 block">
+                  <label className="text-xs font-semibold text-[#16304e] uppercase tracking-wider mb-2 block">
                     Zoom — drag the image to reposition
                   </label>
                   <input
@@ -1085,7 +1085,7 @@ export default function Dashboard() {
                     step={0.01}
                     value={zoom}
                     onChange={(e) => setZoom(parseFloat(e.target.value))}
-                    className="w-full accent-emerald-700"
+                    className="w-full accent-[#16304e]"
                   />
                 </div>
 
@@ -1098,7 +1098,7 @@ export default function Dashboard() {
                   </button>
                   <button
                     onClick={applyCrop}
-                    className="px-5 py-2 bg-emerald-700 text-white font-semibold text-sm rounded-lg hover:bg-emerald-600 shadow"
+                    className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] shadow"
                   >
                     Apply
                   </button>
@@ -1111,37 +1111,37 @@ export default function Dashboard() {
         {/* PROFILE MODAL */}
         {profileBed && profileStudent && (
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden border-2 border-emerald-900/40">
-              <div className="bg-emerald-900 h-24 relative">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden border-2 border-[#16304e]/40">
+              <div className="bg-gradient-to-r from-[#16304e] to-[#1e3a5f] h-28 relative">
                 <button onClick={() => { setProfileBed(null); setProfileStudent(null); }} className="absolute top-3 right-4 text-white/80 hover:text-white text-2xl font-light">&times;</button>
               </div>
               <div className="px-6 pb-6 relative">
-                <div className="flex justify-center -mt-12 mb-3">
-                  {profileStudent.photo_url ? <img src={profileStudent.photo_url} alt={profileStudent.full_name} className="w-24 h-24 rounded-full object-cover border-4 border-white shadow-md bg-white" /> : <div className="w-24 h-24 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-4xl border-4 border-white shadow-md">{profileStudent.full_name.charAt(0)}</div>}
+                <div className="flex justify-center -mt-14 mb-3">
+                  {profileStudent.photo_url ? <img src={profileStudent.photo_url} alt={profileStudent.full_name} className="w-28 h-28 rounded-full object-cover border-4 border-[#e8c874] shadow-lg bg-white" /> : <div className="w-28 h-28 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-5xl border-4 border-[#e8c874] shadow-lg">{profileStudent.full_name.charAt(0)}</div>}
                 </div>
                 <div className="text-center mb-5">
-                  <h2 className="text-lg font-bold tracking-wide text-slate-900">{profileStudent.full_name}</h2>
+                  <h2 className="text-lg font-bold tracking-wide text-[#16304e]">{profileStudent.full_name}</h2>
                   <p className="text-xs text-slate-500 font-medium tracking-wide mt-1">ITS: {profileStudent.its_no}</p>
-                  <div className="mt-3 inline-block bg-emerald-50 text-emerald-800 px-3 py-1 rounded-full text-xs font-bold tracking-wide border border-emerald-200">Laundry No: #{profileStudent.laundry_no}</div>
+                  <div className="mt-3 inline-block bg-[#16304e] text-[#e8c874] px-3 py-1 rounded-full text-xs font-bold tracking-wide">Laundry No: #{profileStudent.laundry_no}</div>
                 </div>
-                <div className="bg-slate-50 p-4 rounded-xl border border-slate-200 mb-5 space-y-2">
-                  <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Room</span><span className="text-slate-900 font-bold">{profileBed.room_no}</span></div>
-                  <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Bed</span><span className="text-slate-900 font-bold">{profileBed.bed_no}</span></div>
-                  <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Date of Birth</span><span className="text-slate-900 font-bold">{formatDate(profileStudent.date_of_birth)}</span></div>
+                <div className="bg-blue-50/40 p-4 rounded-xl border border-[#16304e]/20 mb-5 space-y-2">
+                  <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Room</span><span className="text-[#16304e] font-bold">{profileBed.room_no}</span></div>
+                  <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Bed</span><span className="text-[#16304e] font-bold">{profileBed.bed_no}</span></div>
+                  <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Date of Birth</span><span className="text-[#16304e] font-bold">{formatDate(profileStudent.date_of_birth)}</span></div>
                   {calculateAge(profileStudent.date_of_birth) && (
                     <div className="flex justify-between text-xs font-medium">
                       <span className="text-slate-500">Age</span>
                       <span className="text-amber-700 font-bold">{calculateAge(profileStudent.date_of_birth)?.text} old</span>
                     </div>
                   )}
-                  <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Phone</span><span className="text-slate-900 font-bold">{profileStudent.phone || 'N/A'}</span></div>
+                  <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Phone</span><span className="text-[#16304e] font-bold">{profileStudent.phone || 'N/A'}</span></div>
                 </div>
                 <div className="flex flex-col space-y-2">
                   {canEdit && (
-                    <button onClick={() => openEditModal(profileStudent)} className="w-full py-2.5 bg-blue-50 text-blue-700 font-semibold text-sm tracking-wide rounded-lg border border-blue-200 hover:bg-blue-100 transition">Edit Profile & Photo</button>
+                    <button onClick={() => openEditModal(profileStudent)} className="w-full py-2.5 bg-blue-50 text-[#16304e] font-semibold text-sm tracking-wide rounded-lg border-2 border-[#16304e]/30 hover:bg-blue-100 transition">Edit Profile & Photo</button>
                   )}
                   {canVacate && (
-                    <button onClick={handleVacate} disabled={isSubmitting} className="w-full py-2.5 bg-red-50 text-red-600 font-semibold text-sm tracking-wide rounded-lg border border-red-200 hover:bg-red-100 transition">{isSubmitting ? 'Vacating...' : 'Vacate Bed'}</button>
+                    <button onClick={handleVacate} disabled={isSubmitting} className="w-full py-2.5 bg-red-50 text-red-600 font-semibold text-sm tracking-wide rounded-lg border-2 border-red-200 hover:bg-red-100 transition">{isSubmitting ? 'Vacating...' : 'Vacate Bed'}</button>
                   )}
                   <button onClick={() => { setProfileBed(null); setProfileStudent(null); }} className="w-full py-2.5 bg-slate-100 text-slate-700 font-semibold text-sm tracking-wide rounded-lg hover:bg-slate-200 transition">Close</button>
                 </div>
@@ -1153,39 +1153,39 @@ export default function Dashboard() {
         {/* LOGIN MODAL */}
         {isLoginModalOpen && (
           <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 border-2 border-emerald-900/40">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 border-2 border-[#16304e]/40">
               <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-bold text-emerald-950">Login</h2>
+                <h2 className="text-lg font-bold text-[#16304e]">Login</h2>
                 <button onClick={() => setIsLoginModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
               </div>
               {loginError && <div className="bg-red-50 text-red-600 p-2.5 rounded-lg mb-3 text-xs font-medium border border-red-200">{loginError}</div>}
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">Username</label>
+                  <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Username</label>
                   <input
                     required
                     type="text"
                     value={loginUser}
                     onChange={(e) => setLoginUser(e.target.value)}
                     placeholder="Enter username"
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
                     autoFocus
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 uppercase tracking-wider mb-1">Password</label>
+                  <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Password</label>
                   <input
                     required
                     type="password"
                     value={loginPass}
                     onChange={(e) => setLoginPass(e.target.value)}
                     placeholder="Enter password"
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
                   />
                 </div>
                 <div className="flex justify-end space-x-2 pt-2">
                   <button type="button" onClick={() => setIsLoginModalOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50">Cancel</button>
-                  <button type="submit" className="px-4 py-2 bg-emerald-700 text-white font-semibold text-sm rounded-lg hover:bg-emerald-600 shadow">Login</button>
+                  <button type="submit" className="px-4 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] shadow">Login</button>
                 </div>
               </form>
             </div>
