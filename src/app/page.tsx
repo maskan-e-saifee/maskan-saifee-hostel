@@ -15,22 +15,7 @@ type Bed = { id: string; building: string; flat_no: string; room_no: string; bed
 type Student = { id: string; its_no: string; full_name: string; laundry_no: number; building: string; room_no: string; bed_no: string; phone: string; parent_name: string; parent_phone: string; city: string; photo_url?: string; date_of_birth?: string; status: string; };
 type AppUser = { id: string; username: string; password: string; role: 'admin' | 'user'; };
 
-// Arabic names for Hijri months (1 = Muharram, 12 = Dhu al-Hijjah)
-const HIJRI_MONTHS_AR = [
-  '',
-  'محرم',
-  'صفر',
-  'ربيع الأول',
-  'ربيع الآخر',
-  'جمادى الأولى',
-  'جمادى الآخرة',
-  'رجب',
-  'شعبان',
-  'رمضان',
-  'شوال',
-  'ذو القعدة',
-  'ذو الحجة',
-];
+const HIJRI_MONTHS_AR = ['', 'محرم', 'صفر', 'ربيع الأول', 'ربيع الآخر', 'جمادى الأولى', 'جمادى الآخرة', 'رجب', 'شعبان', 'رمضان', 'شوال', 'ذو القعدة', 'ذو الحجة'];
 
 // ============== HELPERS ==============
 function calculateAge(dob?: string): { years: number; months: number; text: string } | null {
@@ -63,10 +48,7 @@ function formatHijriDate(d?: string): string {
   if (!d) return 'N/A';
   const m = moment(d, 'YYYY-MM-DD');
   if (!m.isValid()) return 'N/A';
-  const day = m.iDate();
-  const monthAr = HIJRI_MONTHS_AR[m.iMonth() + 1];
-  const year = m.iYear();
-  return `${day} ${monthAr} ${year}`;
+  return `${m.iDate()} ${HIJRI_MONTHS_AR[m.iMonth() + 1]} ${m.iYear()}`;
 }
 
 function formatGregorianDate(d?: string): string {
@@ -154,6 +136,13 @@ export default function Dashboard() {
   const [zoom, setZoom] = useState(1);
   const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null);
   const [rawImageUrl, setRawImageUrl] = useState<string>('');
+  const [cropTargetStudent, setCropTargetStudent] = useState<Student | null>(null);
+
+  // BULK PHOTO STATE
+  const [isBulkPhotoOpen, setIsBulkPhotoOpen] = useState(false);
+  const [bulkFilter, setBulkFilter] = useState<'missing' | 'all'>('missing');
+  const [bulkSearch, setBulkSearch] = useState('');
+  const [uploadingId, setUploadingId] = useState<string | null>(null);
 
   const [role, setRole] = useState<'public' | 'user' | 'admin'>('public');
   const [username, setUsername] = useState<string>('');
@@ -244,14 +233,17 @@ export default function Dashboard() {
     setIsModalOpen(true); setProfileBed(null); setProfileStudent(null);
   }
 
-  function handlePhotoSelect(e: React.ChangeEvent<HTMLInputElement>) {
+  // Photo picker — used by both Add/Edit and Bulk Upload
+  function handlePhotoSelect(e: React.ChangeEvent<HTMLInputElement>, bulkStudent?: Student) {
     const file = e.target.files?.[0];
     if (!file) return;
     const url = URL.createObjectURL(file);
     setRawImageUrl(url);
     setCrop({ x: 0, y: 0 });
     setZoom(1);
+    setCropTargetStudent(bulkStudent || null);
     setIsCropModalOpen(true);
+    e.target.value = ''; // reset so same file can be picked again
   }
 
   function onCropComplete(_: Area, croppedPixels: Area) {
@@ -261,11 +253,41 @@ export default function Dashboard() {
   async function applyCrop() {
     if (!croppedAreaPixels) return;
     const croppedFile = await getCroppedImg(rawImageUrl, croppedAreaPixels);
-    setPhotoFile(croppedFile);
-    setPhotoPreviewUrl(URL.createObjectURL(croppedFile));
+
+    if (cropTargetStudent) {
+      // BULK upload mode
+      await uploadBulkPhoto(cropTargetStudent, croppedFile);
+      setCropTargetStudent(null);
+    } else {
+      // Regular add/edit mode
+      setPhotoFile(croppedFile);
+      setPhotoPreviewUrl(URL.createObjectURL(croppedFile));
+    }
+
     setIsCropModalOpen(false);
     URL.revokeObjectURL(rawImageUrl);
     setRawImageUrl('');
+    setCroppedAreaPixels(null);
+  }
+
+  async function uploadBulkPhoto(student: Student, file: File) {
+    setUploadingId(student.id);
+    try {
+      const fileName = `${student.its_no}-${Date.now()}.jpg`;
+      const { error: uploadError } = await supabase.storage.from('student-photos').upload(fileName, file);
+      if (uploadError) throw uploadError;
+      const { data: publicUrlData } = supabase.storage.from('student-photos').getPublicUrl(fileName);
+      const photoUrl = publicUrlData.publicUrl;
+      const { error: updateError } = await supabase.from('students').update({ photo_url: photoUrl }).eq('id', student.id);
+      if (updateError) throw updateError;
+      setSuccessMsg(`✅ Photo updated for ${student.full_name}`);
+      setTimeout(() => setSuccessMsg(''), 3000);
+      await fetchData();
+    } catch (error: any) {
+      alert("Upload failed: " + (error?.message || "Unknown error"));
+    } finally {
+      setUploadingId(null);
+    }
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -479,6 +501,22 @@ export default function Dashboard() {
   const currentGregorianMonth = new Date().toLocaleString('default', { month: 'long' });
   const currentHijriMonth = `${HIJRI_MONTHS_AR[moment().iMonth() + 1]} ${moment().iYear()}`;
 
+  // Bulk photo list
+  const bulkStudents = students
+    .filter(s => {
+      const matchSearch = bulkSearch === '' ||
+        s.full_name.toLowerCase().includes(bulkSearch.toLowerCase()) ||
+        s.its_no.includes(bulkSearch);
+      const matchFilter = bulkFilter === 'all' ? true : !s.photo_url;
+      return matchSearch && matchFilter;
+    })
+    .sort((a, b) => {
+      const aHas = a.photo_url ? 1 : 0;
+      const bHas = b.photo_url ? 1 : 0;
+      if (aHas !== bHas) return aHas - bHas;
+      return a.full_name.localeCompare(b.full_name);
+    });
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/30 text-slate-800 pb-10 relative">
       
@@ -519,6 +557,11 @@ export default function Dashboard() {
                       + Add Student
                     </button>
                   )}
+                  {canEdit && (
+                    <button onClick={() => { setBulkFilter('missing'); setBulkSearch(''); setIsBulkPhotoOpen(true); }} className="bg-blue-500 text-white px-3 py-2 rounded-lg text-xs font-bold tracking-wide shadow hover:bg-blue-600 transition">
+                      📸 Bulk Photos
+                    </button>
+                  )}
                   <button onClick={handleLogout} className="bg-red-500/20 text-red-100 px-3 py-2 rounded-lg text-xs font-medium border border-red-400/40 hover:bg-red-500/30 transition">
                     Logout
                   </button>
@@ -534,7 +577,7 @@ export default function Dashboard() {
 
         <main className="max-w-6xl mx-auto p-4 mt-6 space-y-6">
           
-          {/* BIRTHDAY BANNERS - Hijri + Gregorian */}
+          {/* BIRTHDAY BANNERS */}
           {(gregorianBirthdays.length > 0 || hijriBirthdays.length > 0) && (
             <div className="bg-gradient-to-r from-amber-50 to-yellow-50 border-2 border-[#e8c874] rounded-2xl shadow-sm overflow-hidden">
               <div className="px-5 py-3 flex justify-between items-center bg-gradient-to-r from-[#e8c874]/30 to-yellow-100/50 border-b border-[#e8c874]/60">
@@ -1130,7 +1173,7 @@ export default function Dashboard() {
                     ) : (
                       <span className="text-[10px] text-[#16304e] font-medium text-center px-2">Upload Photo</span>
                     )}
-                    <input type="file" accept="image/*" onChange={handlePhotoSelect} className="absolute inset-0 opacity-0 cursor-pointer" />
+                    <input type="file" accept="image/*" onChange={(e) => handlePhotoSelect(e)} className="absolute inset-0 opacity-0 cursor-pointer" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
@@ -1209,8 +1252,8 @@ export default function Dashboard() {
           <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
             <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border-2 border-[#16304e]/40">
               <div className="p-4 border-b border-slate-200 flex justify-between items-center">
-                <h3 className="text-base font-bold text-[#16304e]">Adjust Photo</h3>
-                <button onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
+                <h3 className="text-base font-bold text-[#16304e]">{cropTargetStudent ? `Photo for ${cropTargetStudent.full_name}` : 'Adjust Photo'}</h3>
+                <button onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); setCropTargetStudent(null); setCroppedAreaPixels(null); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
               </div>
 
               <div className="relative w-full h-72 bg-slate-900">
@@ -1245,18 +1288,125 @@ export default function Dashboard() {
 
                 <div className="flex justify-end space-x-2 pt-2">
                   <button
-                    onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); }}
+                    onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); setCropTargetStudent(null); setCroppedAreaPixels(null); }}
                     className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={applyCrop}
-                    className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] shadow"
+                    disabled={!croppedAreaPixels}
+                    className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 shadow"
                   >
                     Apply
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* BULK PHOTO MODAL */}
+        {isBulkPhotoOpen && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 z-50">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl h-[92vh] flex flex-col overflow-hidden border-2 border-[#16304e]/40">
+              
+              {/* Header */}
+              <div className="p-4 border-b-2 border-[#e8c874] bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white flex justify-between items-center">
+                <div className="flex items-center gap-3">
+                  <span className="text-2xl">📸</span>
+                  <div>
+                    <h3 className="text-base font-bold tracking-wide text-[#e8c874]">Bulk Photo Upload</h3>
+                    <p className="text-[10px] text-blue-200">Upload photos for students quickly</p>
+                  </div>
+                </div>
+                <button onClick={() => setIsBulkPhotoOpen(false)} className="text-white/80 hover:text-white text-3xl font-light">&times;</button>
+              </div>
+
+              {/* Filters */}
+              <div className="p-3 border-b border-slate-200 bg-blue-50/40 flex flex-col sm:flex-row gap-2 items-center">
+                <div className="flex bg-white p-1 rounded-lg border border-[#16304e]/20 flex-shrink-0">
+                  <button
+                    onClick={() => setBulkFilter('missing')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                      bulkFilter === 'missing' ? 'bg-[#16304e] text-[#e8c874]' : 'text-[#16304e] hover:bg-blue-50'
+                    }`}
+                  >
+                    Missing Photos ({students.filter(s => !s.photo_url).length})
+                  </button>
+                  <button
+                    onClick={() => setBulkFilter('all')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                      bulkFilter === 'all' ? 'bg-[#16304e] text-[#e8c874]' : 'text-[#16304e] hover:bg-blue-50'
+                    }`}
+                  >
+                    All Students ({students.length})
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Search name or ITS..."
+                  value={bulkSearch}
+                  onChange={(e) => setBulkSearch(e.target.value)}
+                  className="flex-1 w-full border border-[#16304e]/20 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#e8c874] focus:outline-none bg-white text-[#16304e]"
+                />
+              </div>
+
+              {/* List */}
+              <div className="flex-1 overflow-y-auto p-3 bg-slate-50">
+                {bulkStudents.length === 0 ? (
+                  <div className="text-center py-20 text-slate-400">
+                    <p className="text-4xl mb-2">✅</p>
+                    <p className="font-semibold text-slate-500">
+                      {bulkFilter === 'missing' ? 'All students have photos!' : 'No students found'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {bulkStudents.map(student => (
+                      <div key={student.id} className={`flex items-center space-x-3 p-3 rounded-xl border-2 ${student.photo_url ? 'border-emerald-200 bg-emerald-50/40' : 'border-[#e8c874]/60 bg-white'}`}>
+                        {student.photo_url ? (
+                          <img src={student.photo_url} alt={student.full_name} className="w-14 h-14 rounded-full object-cover ring-2 ring-emerald-400 shrink-0" />
+                        ) : (
+                          <div className="w-14 h-14 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-lg ring-2 ring-[#e8c874] shrink-0">
+                            {student.full_name.charAt(0)}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-[#16304e] truncate">{student.full_name}</p>
+                          <p className="text-[10px] text-slate-500 font-medium">{student.room_no} • Bed {student.bed_no}</p>
+                          <p className="text-[10px] text-slate-400">ITS: {student.its_no}</p>
+                        </div>
+                        <label className={`px-3 py-2 rounded-lg text-[11px] font-bold cursor-pointer transition shrink-0 ${
+                          uploadingId === student.id 
+                            ? 'bg-slate-200 text-slate-500 cursor-wait'
+                            : student.photo_url
+                              ? 'bg-blue-50 text-[#16304e] border-2 border-[#16304e]/30 hover:bg-blue-100'
+                              : 'bg-[#e8c874] text-[#16304e] hover:bg-yellow-200 shadow-sm'
+                        }`}>
+                          {uploadingId === student.id ? 'Uploading...' : student.photo_url ? 'Replace' : 'Upload'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={uploadingId !== null}
+                            onChange={(e) => handlePhotoSelect(e, student)}
+                          />
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="p-3 border-t border-slate-200 bg-white flex justify-between items-center">
+                <p className="text-[11px] text-slate-500">
+                  {students.filter(s => !s.photo_url).length} students still need photos
+                </p>
+                <button onClick={() => setIsBulkPhotoOpen(false)} className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] shadow">
+                  Done
+                </button>
               </div>
             </div>
           </div>
