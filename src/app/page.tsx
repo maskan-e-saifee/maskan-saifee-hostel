@@ -78,6 +78,11 @@ function isBirthdayHijriThisMonth(dob?: string): { isThisMonth: boolean; day: nu
   return { isThisMonth: true, day: birth.iDate(), turningAge };
 }
 
+function getGenderFromBuilding(building?: string): 'boys' | 'girls' | null {
+  if (!building) return null;
+  return building === 'B6' ? 'girls' : 'boys';
+}
+
 async function getCroppedImg(imageSrc: string, pixelCrop: Area): Promise<File> {
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
@@ -176,7 +181,6 @@ export default function Dashboard() {
     if (bedsData) setBeds(bedsData);
     const { data: studentsData } = await supabase.from('students').select('*').eq('status', 'active').order('laundry_no', { ascending: false });
     if (studentsData) setStudents(studentsData);
-    // Load BOTH suspended and left students for history
     const { data: inactiveData } = await supabase.from('students').select('*').in('status', ['suspended', 'left']).order('laundry_no', { ascending: false });
     if (inactiveData) setInactiveStudents(inactiveData);
     setLoading(false);
@@ -373,6 +377,13 @@ export default function Dashboard() {
       if (!newBed) throw new Error("Please select a new bed");
       if (newBed.status !== 'empty') throw new Error("Selected bed is not empty");
 
+      // Safety check — gender must match
+      const studentGender = getGenderFromBuilding(transferStudent.building);
+      const bedGender = getGenderFromBuilding(newBed.building);
+      if (studentGender && bedGender && studentGender !== bedGender) {
+        throw new Error(`Cannot transfer ${studentGender} student to ${bedGender} building`);
+      }
+
       const oldBed = beds.find(b => b.student_its === transferStudent.its_no && b.status === 'occupied');
 
       if (oldBed) {
@@ -459,6 +470,13 @@ export default function Dashboard() {
       const newBed = beds.find(b => b.id === recallBedId);
       if (!newBed) throw new Error("Please select a bed");
       if (newBed.status !== 'empty') throw new Error("Bed is not empty");
+
+      // Safety check — gender must match
+      const studentGender = getGenderFromBuilding(recallStudent.building);
+      const bedGender = getGenderFromBuilding(newBed.building);
+      if (studentGender && bedGender && studentGender !== bedGender) {
+        throw new Error(`Cannot assign ${studentGender} student to ${bedGender} building`);
+      }
 
       const { error: updateErr } = await supabase.from('students').update({
         status: 'active',
@@ -1127,10 +1145,9 @@ export default function Dashboard() {
             </div>
           )}
 
-          {/* HISTORY TAB — Suspended + Left students with Recall by ITS */}
+          {/* HISTORY TAB */}
           {currentTab === 'history' && isAdmin && (
             <div className="space-y-6">
-              {/* Recall Search */}
               <div className="bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white rounded-2xl shadow-md border-2 border-[#16304e]/60 overflow-hidden">
                 <div className="p-5">
                   <h2 className="text-lg font-bold tracking-wide text-[#e8c874] mb-1">🔍 Recall by ITS No</h2>
@@ -1154,7 +1171,6 @@ export default function Dashboard() {
                 </div>
               </div>
 
-              {/* Recall Modal-like inline display */}
               {recallStudent && (
                 <div className="bg-white rounded-2xl shadow-xl border-2 border-emerald-500 overflow-hidden">
                   <div className="p-4 bg-emerald-50 border-b border-emerald-200 flex justify-between items-center">
@@ -1194,9 +1210,16 @@ export default function Dashboard() {
                         className="flex-1 min-w-[240px] border-2 border-[#16304e]/30 rounded-lg px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-[#e8c874] focus:outline-none"
                       >
                         <option value="">-- Select an empty bed --</option>
-                        {emptyBedsList.map(bed => (
-                          <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
-                        ))}
+                        {emptyBedsList
+                          .filter(bed => {
+                            const studentGender = getGenderFromBuilding(recallStudent.building);
+                            if (!studentGender) return true;
+                            const bedGender = getGenderFromBuilding(bed.building);
+                            return bedGender === studentGender;
+                          })
+                          .map(bed => (
+                            <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
+                          ))}
                       </select>
                       <button
                         onClick={handleRecallResume}
@@ -1206,11 +1229,13 @@ export default function Dashboard() {
                         {isSubmitting ? 'Resuming...' : '✅ Resume Student'}
                       </button>
                     </div>
+                    <p className="text-[11px] text-slate-500 mt-2">
+                      Only beds from <strong>{getGenderFromBuilding(recallStudent.building) === 'girls' ? 'B6 (Girls)' : 'B5 / C2 (Boys)'}</strong> are shown based on the student's gender.
+                    </p>
                   </div>
                 </div>
               )}
 
-              {/* History List */}
               <div className="bg-white/80 backdrop-blur-md rounded-2xl shadow-md border-2 border-[#16304e]/60 overflow-hidden">
                 <div className="p-5 border-b border-[#16304e]/30 bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white">
                   <h2 className="text-lg font-bold tracking-wide text-[#e8c874]">
@@ -1322,6 +1347,259 @@ export default function Dashboard() {
           )}
         </main>
 
+        {/* ADD/EDIT MODAL */}
+        {isModalOpen && (
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto border-2 border-[#16304e]/40">
+              <div className="flex justify-between items-center mb-6">
+                <h2 className="text-xl font-bold tracking-wide text-[#16304e]">{editingStudentId ? 'Edit Student Profile' : 'Add New Student'}</h2>
+                <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
+              </div>
+              {errorMsg && <div className="bg-red-50 text-red-600 p-3 rounded-lg mb-4 text-sm font-medium border border-red-200">{errorMsg}</div>}
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="flex justify-center mb-4">
+                  <div className="w-28 h-28 rounded-full border-2 border-dashed border-[#e8c874] flex items-center justify-center bg-amber-50/50 relative overflow-hidden">
+                    {photoPreviewUrl ? (
+                      <img src={photoPreviewUrl} className="w-full h-full object-cover" />
+                    ) : existingPhotoUrl ? (
+                      <img src={existingPhotoUrl} className="w-full h-full object-cover" />
+                    ) : (
+                      <span className="text-[10px] text-[#16304e] font-medium text-center px-2">Upload Photo</span>
+                    )}
+                    <input type="file" accept="image/*" onChange={(e) => handlePhotoSelect(e)} className="absolute inset-0 opacity-0 cursor-pointer" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">ITS Number</label>
+                    <input required type="text" value={formData.its_no} onChange={e => setFormData({...formData, its_no: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Full Name</label>
+                    <input required type="text" value={formData.full_name} onChange={e => setFormData({...formData, full_name: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Date of Birth (Gregorian)</label>
+                    <input
+                      type="date"
+                      value={formData.date_of_birth}
+                      onChange={e => setFormData({...formData, date_of_birth: e.target.value})}
+                      className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
+                    />
+                    {formData.date_of_birth && (
+                      <div className="text-[11px] mt-1 space-y-0.5">
+                        <p className="text-emerald-700 font-bold font-hijri-ltr">
+                          🌙 Hijri: {formatHijriDate(formData.date_of_birth)} • {calculateHijriAge(formData.date_of_birth)?.text}
+                        </p>
+                        <p className="text-slate-600 font-medium">
+                          📅 Gregorian: {formatGregorianDate(formData.date_of_birth)} • {calculateAge(formData.date_of_birth)?.text}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">City</label>
+                    <input type="text" value={formData.city} onChange={e => setFormData({...formData, city: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Phone</label>
+                    <input type="tel" value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Parent Name</label>
+                    <input type="text" value={formData.parent_name} onChange={e => setFormData({...formData, parent_name: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Parent Phone</label>
+                  <input type="tel" value={formData.parent_phone} onChange={e => setFormData({...formData, parent_phone: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
+                </div>
+                {!editingStudentId && (
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Allot Bed</label>
+                    <select required value={formData.selected_bed} onChange={e => setFormData({...formData, selected_bed: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none bg-white">
+                      <option value="">-- Select an empty bed --</option>
+                      {emptyBedsList.map(bed => (
+                        <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                <div className="pt-6 flex justify-end space-x-3">
+                  <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 border border-slate-300 rounded-lg text-slate-700 font-medium text-sm hover:bg-slate-50 transition">Cancel</button>
+                  <button type="submit" disabled={isSubmitting} className="px-5 py-2.5 bg-[#16304e] text-[#e8c874] font-bold text-sm tracking-wide rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 transition shadow">
+                    {isSubmitting ? 'Saving...' : (editingStudentId ? 'Update Profile' : 'Save & Allot Bed')}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* CROP MODAL */}
+        {isCropModalOpen && rawImageUrl && (
+          <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border-2 border-[#16304e]/40">
+              <div className="p-4 border-b border-slate-200 flex justify-between items-center">
+                <h3 className="text-base font-bold text-[#16304e]">{cropTargetStudent ? `Photo for ${cropTargetStudent.full_name}` : 'Adjust Photo'}</h3>
+                <button onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); setCropTargetStudent(null); setCroppedAreaPixels(null); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
+              </div>
+
+              <div className="relative w-full h-72 bg-slate-900">
+                <Cropper
+                  image={rawImageUrl}
+                  crop={crop}
+                  zoom={zoom}
+                  aspect={1}
+                  cropShape="round"
+                  showGrid={false}
+                  onCropChange={setCrop}
+                  onZoomChange={setZoom}
+                  onCropComplete={onCropComplete}
+                />
+              </div>
+
+              <div className="p-4 space-y-4">
+                <div>
+                  <label className="text-xs font-semibold text-[#16304e] uppercase tracking-wider mb-2 block">
+                    Zoom — drag the image to reposition
+                  </label>
+                  <input
+                    type="range"
+                    min={1}
+                    max={3}
+                    step={0.01}
+                    value={zoom}
+                    onChange={(e) => setZoom(parseFloat(e.target.value))}
+                    className="w-full accent-[#16304e]"
+                  />
+                </div>
+
+                <div className="flex justify-end space-x-2 pt-2">
+                  <button
+                    onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); setCropTargetStudent(null); setCroppedAreaPixels(null); }}
+                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={applyCrop}
+                    disabled={!croppedAreaPixels}
+                    className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 shadow"
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* BULK PHOTO MODAL */}
+        {isBulkPhotoOpen && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 z-50">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl h-[92vh] flex flex-col overflow-hidden border-2 border-[#16304e]/40">
+              <div className="p-4 border-b-2 border-[#e8c874] bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white flex justify-between items-center">
+                <div className="flex items-center gap-3">
+                  <span className="text-2xl">📸</span>
+                  <div>
+                    <h3 className="text-base font-bold tracking-wide text-[#e8c874]">Bulk Photo Upload</h3>
+                    <p className="text-[10px] text-blue-200">Upload photos for students quickly</p>
+                  </div>
+                </div>
+                <button onClick={() => setIsBulkPhotoOpen(false)} className="text-white/80 hover:text-white text-3xl font-light">&times;</button>
+              </div>
+
+              <div className="p-3 border-b border-slate-200 bg-blue-50/40 flex flex-col sm:flex-row gap-2 items-center">
+                <div className="flex bg-white p-1 rounded-lg border border-[#16304e]/20 flex-shrink-0">
+                  <button
+                    onClick={() => setBulkFilter('missing')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                      bulkFilter === 'missing' ? 'bg-[#16304e] text-[#e8c874]' : 'text-[#16304e] hover:bg-blue-50'
+                    }`}
+                  >
+                    Missing Photos ({students.filter(s => !s.photo_url).length})
+                  </button>
+                  <button
+                    onClick={() => setBulkFilter('all')}
+                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
+                      bulkFilter === 'all' ? 'bg-[#16304e] text-[#e8c874]' : 'text-[#16304e] hover:bg-blue-50'
+                    }`}
+                  >
+                    All Students ({students.length})
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  placeholder="Search name or ITS..."
+                  value={bulkSearch}
+                  onChange={(e) => setBulkSearch(e.target.value)}
+                  className="flex-1 w-full border border-[#16304e]/20 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#e8c874] focus:outline-none bg-white text-[#16304e]"
+                />
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-3 bg-slate-50">
+                {bulkStudents.length === 0 ? (
+                  <div className="text-center py-20 text-slate-400">
+                    <p className="text-4xl mb-2">✅</p>
+                    <p className="font-semibold text-slate-500">
+                      {bulkFilter === 'missing' ? 'All students have photos!' : 'No students found'}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {bulkStudents.map(student => (
+                      <div key={student.id} className={`flex items-center space-x-3 p-3 rounded-xl border-2 ${student.photo_url ? 'border-emerald-200 bg-emerald-50/40' : 'border-[#e8c874]/60 bg-white'}`}>
+                        {student.photo_url ? (
+                          <img src={student.photo_url} alt={student.full_name} className="w-14 h-14 rounded-full object-cover ring-2 ring-emerald-400 shrink-0" />
+                        ) : (
+                          <div className="w-14 h-14 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-lg ring-2 ring-[#e8c874] shrink-0">
+                            {student.full_name.charAt(0)}
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-bold text-[#16304e] truncate">{student.full_name}</p>
+                          <p className="text-[10px] text-slate-500 font-medium">{student.room_no} • Bed {student.bed_no}</p>
+                          <p className="text-[10px] text-slate-400">ITS: {student.its_no}</p>
+                        </div>
+                        <label className={`px-3 py-2 rounded-lg text-[11px] font-bold cursor-pointer transition shrink-0 ${
+                          uploadingId === student.id 
+                            ? 'bg-slate-200 text-slate-500 cursor-wait'
+                            : student.photo_url
+                              ? 'bg-blue-50 text-[#16304e] border-2 border-[#16304e]/30 hover:bg-blue-100'
+                              : 'bg-[#e8c874] text-[#16304e] hover:bg-yellow-200 shadow-sm'
+                        }`}>
+                          {uploadingId === student.id ? 'Uploading...' : student.photo_url ? 'Replace' : 'Upload'}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            disabled={uploadingId !== null}
+                            onChange={(e) => handlePhotoSelect(e, student)}
+                          />
+                        </label>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3 border-t border-slate-200 bg-white flex justify-between items-center">
+                <p className="text-[11px] text-slate-500">
+                  {students.filter(s => !s.photo_url).length} students still need photos
+                </p>
+                <button onClick={() => setIsBulkPhotoOpen(false)} className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] shadow">
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* PROFILE MODAL */}
         {profileBed && profileStudent && (
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
@@ -1393,10 +1671,20 @@ export default function Dashboard() {
                 className="w-full border-2 border-[#16304e]/30 rounded-lg px-3 py-2.5 text-sm mb-4 focus:ring-2 focus:ring-amber-400 focus:outline-none"
               >
                 <option value="">-- Select an empty bed --</option>
-                {emptyBedsList.map(bed => (
-                  <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
-                ))}
+                {emptyBedsList
+                  .filter(bed => {
+                    const studentGender = getGenderFromBuilding(transferStudent.building);
+                    if (!studentGender) return true;
+                    const bedGender = getGenderFromBuilding(bed.building);
+                    return bedGender === studentGender;
+                  })
+                  .map(bed => (
+                    <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
+                  ))}
               </select>
+              <p className="text-[11px] text-slate-500 mb-4">
+                Only beds from <strong>{getGenderFromBuilding(transferStudent.building) === 'girls' ? 'B6 (Girls)' : 'B5 / C2 (Boys)'}</strong> are shown based on the student's gender.
+              </p>
               <div className="flex justify-end gap-2">
                 <button onClick={() => { setTransferStudent(null); setTransferNewBedId(''); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm">Cancel</button>
                 <button onClick={handleTransfer} disabled={!transferNewBedId || isSubmitting} className="px-5 py-2 bg-amber-600 text-white font-bold text-sm rounded-lg hover:bg-amber-700 disabled:opacity-50">
