@@ -176,6 +176,24 @@ export default function Dashboard() {
     if (savedUser) setUsername(savedUser);
   }, []);
 
+  // Lock background scroll while any modal is open
+  useEffect(() => {
+    const anyModalOpen =
+      isModalOpen ||
+      isLoginModalOpen ||
+      isCropModalOpen ||
+      isBulkPhotoOpen ||
+      !!profileBed ||
+      !!transferStudent ||
+      !!recallStudent;
+    if (anyModalOpen) {
+      document.body.style.overflow = 'hidden';
+    } else {
+      document.body.style.overflow = '';
+    }
+    return () => { document.body.style.overflow = ''; };
+  }, [isModalOpen, isLoginModalOpen, isCropModalOpen, isBulkPhotoOpen, profileBed, transferStudent, recallStudent]);
+
   async function fetchData() {
     const { data: bedsData } = await supabase.from('beds').select('*').order('room_no');
     if (bedsData) setBeds(bedsData);
@@ -377,7 +395,6 @@ export default function Dashboard() {
       if (!newBed) throw new Error("Please select a new bed");
       if (newBed.status !== 'empty') throw new Error("Selected bed is not empty");
 
-      // Safety check — gender must match
       const studentGender = getGenderFromBuilding(transferStudent.building);
       const bedGender = getGenderFromBuilding(newBed.building);
       if (studentGender && bedGender && studentGender !== bedGender) {
@@ -412,9 +429,6 @@ export default function Dashboard() {
     }
   }
 
-  // ═══════════════════════════════════════════════
-  //  VACATE (left permanently)
-  // ═══════════════════════════════════════════════
   async function handleVacate() {
     if (!canVacate || !profileBed || !profileStudent) return;
     if (!confirm(`Vacate ${profileStudent.full_name}? They will be moved to History. Laundry #${profileStudent.laundry_no} stays reserved.`)) return;
@@ -430,9 +444,6 @@ export default function Dashboard() {
     } catch (error) { alert("Failed to vacate bed."); } finally { setIsSubmitting(false); }
   }
 
-  // ═══════════════════════════════════════════════
-  //  SUSPEND (temporary)
-  // ═══════════════════════════════════════════════
   async function handleSuspend() {
     if (!isAdmin || !profileBed || !profileStudent) return;
     if (!confirm(`Suspend ${profileStudent.full_name}? Bed becomes empty, laundry #${profileStudent.laundry_no} stays reserved. They can be resumed later.`)) return;
@@ -447,9 +458,6 @@ export default function Dashboard() {
     } catch (error) { alert("Failed to suspend: " + (error as any)?.message); } finally { setIsSubmitting(false); }
   }
 
-  // ═══════════════════════════════════════════════
-  //  RECALL BY ITS — for History tab
-  // ═══════════════════════════════════════════════
   function handleRecallSearch() {
     const q = recallSearch.trim();
     if (!q) return;
@@ -471,7 +479,6 @@ export default function Dashboard() {
       if (!newBed) throw new Error("Please select a bed");
       if (newBed.status !== 'empty') throw new Error("Bed is not empty");
 
-      // Safety check — gender must match
       const studentGender = getGenderFromBuilding(recallStudent.building);
       const bedGender = getGenderFromBuilding(newBed.building);
       if (studentGender && bedGender && studentGender !== bedGender) {
@@ -1349,8 +1356,8 @@ export default function Dashboard() {
 
         {/* ADD/EDIT MODAL */}
         {isModalOpen && (
-          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto border-2 border-[#16304e]/40">
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[calc(100vh-2rem)] overflow-y-auto border-2 border-[#16304e]/40 my-4 sm:my-8">
               <div className="flex justify-between items-center mb-6">
                 <h2 className="text-xl font-bold tracking-wide text-[#16304e]">{editingStudentId ? 'Edit Student Profile' : 'Add New Student'}</h2>
                 <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
@@ -1442,8 +1449,8 @@ export default function Dashboard() {
 
         {/* CROP MODAL */}
         {isCropModalOpen && rawImageUrl && (
-          <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border-2 border-[#16304e]/40">
+          <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 z-[60] overflow-y-auto">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border-2 border-[#16304e]/40 my-4 sm:my-8">
               <div className="p-4 border-b border-slate-200 flex justify-between items-center">
                 <h3 className="text-base font-bold text-[#16304e]">{cropTargetStudent ? `Photo for ${cropTargetStudent.full_name}` : 'Adjust Photo'}</h3>
                 <button onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); setCropTargetStudent(null); setCroppedAreaPixels(null); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
@@ -1501,8 +1508,8 @@ export default function Dashboard() {
 
         {/* BULK PHOTO MODAL */}
         {isBulkPhotoOpen && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl h-[92vh] flex flex-col overflow-hidden border-2 border-[#16304e]/40">
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-2 sm:p-4 z-50 overflow-y-auto">
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl h-[92vh] flex flex-col overflow-hidden border-2 border-[#16304e]/40 my-4">
               <div className="p-4 border-b-2 border-[#e8c874] bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white flex justify-between items-center">
                 <div className="flex items-center gap-3">
                   <span className="text-2xl">📸</span>
@@ -1602,8 +1609,8 @@ export default function Dashboard() {
 
         {/* PROFILE MODAL */}
         {profileBed && profileStudent && (
-          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden border-2 border-[#16304e]/40">
+          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden border-2 border-[#16304e]/40 my-4 sm:my-8 max-h-[calc(100vh-2rem)] overflow-y-auto">
               <div className="bg-gradient-to-r from-[#16304e] to-[#1e3a5f] h-28 relative">
                 <button onClick={() => { setProfileBed(null); setProfileStudent(null); }} className="absolute top-3 right-4 text-white/80 hover:text-white text-2xl font-light">&times;</button>
               </div>
@@ -1653,8 +1660,8 @@ export default function Dashboard() {
 
         {/* TRANSFER BED MODAL */}
         {transferStudent && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 border-2 border-amber-400">
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 border-2 border-amber-400 my-4 sm:my-8 max-h-[calc(100vh-2rem)] overflow-y-auto">
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-lg font-bold text-[#16304e]">🔄 Transfer Bed</h2>
                 <button onClick={() => { setTransferStudent(null); setTransferNewBedId(''); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
@@ -1697,8 +1704,8 @@ export default function Dashboard() {
 
         {/* LOGIN MODAL */}
         {isLoginModalOpen && (
-          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 border-2 border-[#16304e]/40">
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 border-2 border-[#16304e]/40 my-4 sm:my-8 max-h-[calc(100vh-2rem)] overflow-y-auto">
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-lg font-bold text-[#16304e]">Login</h2>
                 <button onClick={() => setIsLoginModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
