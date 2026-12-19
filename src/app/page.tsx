@@ -12,7 +12,7 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "eyJhbGciOi
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 type Bed = { id: string; building: string; flat_no: string; room_no: string; bed_no: string; status: string; student_its: string | null; };
-type Student = { id: string; its_no: string; full_name: string; laundry_no: number; building: string; room_no: string; bed_no: string; phone: string; parent_name: string; parent_phone: string; city: string; photo_url?: string; date_of_birth?: string; status: string; };
+type Student = { id: string; its_no: string; full_name: string; laundry_no: number; building: string; room_no: string; bed_no: string; phone: string; parent_name: string; parent_phone: string; city: string; photo_url?: string; date_of_birth?: string; status: string; leave_date?: string; };
 type AppUser = { id: string; username: string; password: string; role: 'admin' | 'user'; };
 
 const HIJRI_MONTHS_AR = ['', 'محرم', 'صفر', 'ربيع الأول', 'ربيع الآخر', 'جمادى الأولى', 'جمادى الآخرة', 'رجب', 'شعبان', 'رمضان', 'شوال', 'ذو القعدة', 'ذو الحجة'];
@@ -78,7 +78,6 @@ function isBirthdayHijriThisMonth(dob?: string): { isThisMonth: boolean; day: nu
   return { isThisMonth: true, day: birth.iDate(), turningAge };
 }
 
-// ============== CROP HELPER ==============
 async function getCroppedImg(imageSrc: string, pixelCrop: Area): Promise<File> {
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
@@ -110,10 +109,11 @@ async function getCroppedImg(imageSrc: string, pixelCrop: Area): Promise<File> {
 }
 
 export default function Dashboard() {
-  const [currentTab, setCurrentTab] = useState<'dashboard' | 'students' | 'users'>('dashboard');
+  const [currentTab, setCurrentTab] = useState<'dashboard' | 'students' | 'users' | 'history'>('dashboard');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('list');
   const [beds, setBeds] = useState<Bed[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
+  const [inactiveStudents, setInactiveStudents] = useState<Student[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [studentBuildingFilter, setStudentBuildingFilter] = useState<'ALL' | 'B5' | 'C2' | 'B6'>('ALL');
@@ -138,11 +138,21 @@ export default function Dashboard() {
   const [rawImageUrl, setRawImageUrl] = useState<string>('');
   const [cropTargetStudent, setCropTargetStudent] = useState<Student | null>(null);
 
-  // BULK PHOTO STATE
   const [isBulkPhotoOpen, setIsBulkPhotoOpen] = useState(false);
   const [bulkFilter, setBulkFilter] = useState<'missing' | 'all'>('missing');
   const [bulkSearch, setBulkSearch] = useState('');
   const [uploadingId, setUploadingId] = useState<string | null>(null);
+
+  // Transfer & Resume modals
+  const [transferStudent, setTransferStudent] = useState<Student | null>(null);
+  const [transferNewBedId, setTransferNewBedId] = useState<string>('');
+  const [resumeStudent, setResumeStudent] = useState<Student | null>(null);
+  const [resumeNewBedId, setResumeNewBedId] = useState<string>('');
+
+  // Recall by ITS (History tab)
+  const [recallSearch, setRecallSearch] = useState('');
+  const [recallStudent, setRecallStudent] = useState<Student | null>(null);
+  const [recallBedId, setRecallBedId] = useState<string>('');
 
   const [role, setRole] = useState<'public' | 'user' | 'admin'>('public');
   const [username, setUsername] = useState<string>('');
@@ -166,6 +176,9 @@ export default function Dashboard() {
     if (bedsData) setBeds(bedsData);
     const { data: studentsData } = await supabase.from('students').select('*').eq('status', 'active').order('laundry_no', { ascending: false });
     if (studentsData) setStudents(studentsData);
+    // Load BOTH suspended and left students for history
+    const { data: inactiveData } = await supabase.from('students').select('*').in('status', ['suspended', 'left']).order('laundry_no', { ascending: false });
+    if (inactiveData) setInactiveStudents(inactiveData);
     setLoading(false);
   }
 
@@ -211,6 +224,7 @@ export default function Dashboard() {
   const canAdd = role === 'admin' || role === 'user';
   const canEdit = role === 'admin';
   const canVacate = role === 'admin';
+  const isAdmin = role === 'admin';
 
   function openAddModal() {
     if (!canAdd) return;
@@ -233,7 +247,6 @@ export default function Dashboard() {
     setIsModalOpen(true); setProfileBed(null); setProfileStudent(null);
   }
 
-  // Photo picker — used by both Add/Edit and Bulk Upload
   function handlePhotoSelect(e: React.ChangeEvent<HTMLInputElement>, bulkStudent?: Student) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -243,7 +256,7 @@ export default function Dashboard() {
     setZoom(1);
     setCropTargetStudent(bulkStudent || null);
     setIsCropModalOpen(true);
-    e.target.value = ''; // reset so same file can be picked again
+    e.target.value = '';
   }
 
   function onCropComplete(_: Area, croppedPixels: Area) {
@@ -255,11 +268,9 @@ export default function Dashboard() {
     const croppedFile = await getCroppedImg(rawImageUrl, croppedAreaPixels);
 
     if (cropTargetStudent) {
-      // BULK upload mode
       await uploadBulkPhoto(cropTargetStudent, croppedFile);
       setCropTargetStudent(null);
     } else {
-      // Regular add/edit mode
       setPhotoFile(croppedFile);
       setPhotoPreviewUrl(URL.createObjectURL(croppedFile));
     }
@@ -351,18 +362,127 @@ export default function Dashboard() {
     setProfileStudent(students.find(s => s.its_no === bed.student_its) || null);
   }
 
-  async function handleVacate() {
-    if (!canVacate || !profileBed || !profileStudent) return;
+  // ═══════════════════════════════════════════════
+  //  TRANSFER BED
+  // ═══════════════════════════════════════════════
+  async function handleTransfer() {
+    if (!isAdmin || !transferStudent || !transferNewBedId) return;
     setIsSubmitting(true);
     try {
-      await supabase.from('students').update({ status: 'left' }).eq('id', profileStudent.id);
+      const newBed = beds.find(b => b.id === transferNewBedId);
+      if (!newBed) throw new Error("Please select a new bed");
+      if (newBed.status !== 'empty') throw new Error("Selected bed is not empty");
+
+      const oldBed = beds.find(b => b.student_its === transferStudent.its_no && b.status === 'occupied');
+
+      if (oldBed) {
+        await supabase.from('beds').update({ status: 'empty', student_its: null }).eq('id', oldBed.id);
+      }
+
+      await supabase.from('beds').update({ status: 'occupied', student_its: transferStudent.its_no }).eq('id', newBed.id);
+
+      const { error: updateErr } = await supabase.from('students').update({
+        building: newBed.building,
+        room_no: newBed.room_no,
+        bed_no: newBed.bed_no
+      }).eq('id', transferStudent.id);
+      if (updateErr) throw updateErr;
+
+      await fetchData();
+      setTransferStudent(null);
+      setTransferNewBedId('');
+      setProfileBed(null); setProfileStudent(null);
+      setSuccessMsg(`✅ ${transferStudent.full_name} transferred to ${newBed.room_no} - Bed ${newBed.bed_no}`);
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (error: any) {
+      alert("Transfer failed: " + (error?.message || "Unknown error"));
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  // ═══════════════════════════════════════════════
+  //  VACATE (left permanently)
+  // ═══════════════════════════════════════════════
+  async function handleVacate() {
+    if (!canVacate || !profileBed || !profileStudent) return;
+    if (!confirm(`Vacate ${profileStudent.full_name}? They will be moved to History. Laundry #${profileStudent.laundry_no} stays reserved.`)) return;
+    setIsSubmitting(true);
+    try {
+      await supabase.from('students').update({ status: 'left', leave_date: new Date().toISOString().slice(0, 10) }).eq('id', profileStudent.id);
       await supabase.from('beds').update({ status: 'empty', student_its: null }).eq('id', profileBed.id);
       await supabase.from('laundry_registry').update({ status: 'used' }).eq('its_no', profileStudent.its_no);
       await fetchData();
       setProfileBed(null); setProfileStudent(null);
-      setSuccessMsg(`Bed is now empty.`);
+      setSuccessMsg(`${profileStudent.full_name} moved to History.`);
       setTimeout(() => setSuccessMsg(''), 5000);
     } catch (error) { alert("Failed to vacate bed."); } finally { setIsSubmitting(false); }
+  }
+
+  // ═══════════════════════════════════════════════
+  //  SUSPEND (temporary)
+  // ═══════════════════════════════════════════════
+  async function handleSuspend() {
+    if (!isAdmin || !profileBed || !profileStudent) return;
+    if (!confirm(`Suspend ${profileStudent.full_name}? Bed becomes empty, laundry #${profileStudent.laundry_no} stays reserved. They can be resumed later.`)) return;
+    setIsSubmitting(true);
+    try {
+      await supabase.from('students').update({ status: 'suspended', leave_date: new Date().toISOString().slice(0, 10) }).eq('id', profileStudent.id);
+      await supabase.from('beds').update({ status: 'empty', student_its: null }).eq('id', profileBed.id);
+      await fetchData();
+      setProfileBed(null); setProfileStudent(null);
+      setSuccessMsg(`${profileStudent.full_name} suspended. Laundry #${profileStudent.laundry_no} reserved.`);
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (error) { alert("Failed to suspend: " + (error as any)?.message); } finally { setIsSubmitting(false); }
+  }
+
+  // ═══════════════════════════════════════════════
+  //  RECALL BY ITS — for History tab
+  // ═══════════════════════════════════════════════
+  function handleRecallSearch() {
+    const q = recallSearch.trim();
+    if (!q) return;
+    const found = inactiveStudents.find(s => s.its_no === q) ||
+                  inactiveStudents.find(s => s.full_name.toLowerCase().includes(q.toLowerCase()));
+    if (found) {
+      setRecallStudent(found);
+      setRecallBedId('');
+    } else {
+      alert(`No suspended or left student found with ITS "${q}". Try the exact ITS number.`);
+    }
+  }
+
+  async function handleRecallResume() {
+    if (!isAdmin || !recallStudent || !recallBedId) return;
+    setIsSubmitting(true);
+    try {
+      const newBed = beds.find(b => b.id === recallBedId);
+      if (!newBed) throw new Error("Please select a bed");
+      if (newBed.status !== 'empty') throw new Error("Bed is not empty");
+
+      const { error: updateErr } = await supabase.from('students').update({
+        status: 'active',
+        building: newBed.building,
+        room_no: newBed.room_no,
+        bed_no: newBed.bed_no,
+        leave_date: null
+      }).eq('id', recallStudent.id);
+      if (updateErr) throw updateErr;
+
+      await supabase.from('beds').update({ status: 'occupied', student_its: recallStudent.its_no }).eq('id', newBed.id);
+      await supabase.from('laundry_registry').update({ status: 'active' }).eq('its_no', recallStudent.its_no);
+
+      await fetchData();
+      setSuccessMsg(`✅ ${recallStudent.full_name} resumed! Bed ${newBed.room_no}-${newBed.bed_no}, Laundry #${recallStudent.laundry_no} (unchanged).`);
+      setRecallStudent(null);
+      setRecallBedId('');
+      setRecallSearch('');
+      setTimeout(() => setSuccessMsg(''), 5000);
+    } catch (error: any) {
+      alert("Resume failed: " + (error?.message || "Unknown error"));
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   async function handleCreateUser(e: React.FormEvent) {
@@ -388,7 +508,7 @@ export default function Dashboard() {
     fetchUsers();
   }
 
-  // ============ EXPORT FUNCTIONS ============
+  // ============ EXPORT ============
   const filteredStudents = students.filter(s => {
     const matchesSearch =
       s.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -501,7 +621,6 @@ export default function Dashboard() {
   const currentGregorianMonth = new Date().toLocaleString('default', { month: 'long' });
   const currentHijriMonth = `${HIJRI_MONTHS_AR[moment().iMonth() + 1]} ${moment().iYear()}`;
 
-  // Bulk photo list
   const bulkStudents = students
     .filter(s => {
       const matchSearch = bulkSearch === '' ||
@@ -540,11 +659,16 @@ export default function Dashboard() {
               </div>
             </div>
             
-            <div className="flex bg-[#0f243a]/70 p-1 rounded-lg">
+            <div className="flex bg-[#0f243a]/70 p-1 rounded-lg flex-wrap">
               <button onClick={() => setCurrentTab('dashboard')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'dashboard' ? 'bg-[#e8c874] text-[#16304e] shadow-sm font-semibold' : 'text-blue-100 hover:text-white'}`}>Occupancy</button>
               <button onClick={() => setCurrentTab('students')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'students' ? 'bg-[#e8c874] text-[#16304e] shadow-sm font-semibold' : 'text-blue-100 hover:text-white'}`}>Students</button>
-              {role === 'admin' && (
-                <button onClick={() => setCurrentTab('users')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'users' ? 'bg-[#e8c874] text-[#16304e] shadow-sm font-semibold' : 'text-blue-100 hover:text-white'}`}>Users</button>
+              {isAdmin && (
+                <>
+                  <button onClick={() => setCurrentTab('history')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'history' ? 'bg-[#e8c874] text-[#16304e] shadow-sm font-semibold' : 'text-blue-100 hover:text-white'}`}>
+                    History ({inactiveStudents.length})
+                  </button>
+                  <button onClick={() => setCurrentTab('users')} className={`px-4 py-1.5 rounded-md text-xs font-medium tracking-wide transition ${currentTab === 'users' ? 'bg-[#e8c874] text-[#16304e] shadow-sm font-semibold' : 'text-blue-100 hover:text-white'}`}>Users</button>
+                </>
               )}
             </div>
 
@@ -577,112 +701,6 @@ export default function Dashboard() {
 
         <main className="max-w-6xl mx-auto p-4 mt-6 space-y-6">
           
-          {/* BIRTHDAY BANNERS */}
-          {(gregorianBirthdays.length > 0 || hijriBirthdays.length > 0) && (
-            <div className="bg-gradient-to-r from-amber-50 to-yellow-50 border-2 border-[#e8c874] rounded-2xl shadow-sm overflow-hidden">
-              <div className="px-5 py-3 flex justify-between items-center bg-gradient-to-r from-[#e8c874]/30 to-yellow-100/50 border-b border-[#e8c874]/60">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xl">🎂</span>
-                  <h3 className="text-sm font-bold text-[#16304e] tracking-wide">Birthdays this month</h3>
-                  {gregorianBirthdays.length > 0 && (
-                    <span className="text-[10px] font-bold bg-[#16304e] text-[#e8c874] px-2 py-0.5 rounded-full">
-                      Gregorian: {gregorianBirthdays.length}
-                    </span>
-                  )}
-                  {hijriBirthdays.length > 0 && (
-                    <span className="text-[10px] font-bold bg-emerald-700 text-white px-2 py-0.5 rounded-full">
-                      Hijri: {hijriBirthdays.length}
-                    </span>
-                  )}
-                </div>
-                <button onClick={() => setShowBirthdays(!showBirthdays)} className="text-xs font-semibold text-[#16304e] hover:text-blue-900 underline">
-                  {showBirthdays ? 'Hide' : 'Show'}
-                </button>
-              </div>
-              {showBirthdays && (
-                <div className="p-4 space-y-4">
-                  {gregorianBirthdays.length > 0 && (
-                    <div>
-                      <p className="text-[11px] font-bold text-[#16304e] uppercase tracking-wider mb-2 px-1">
-                        📅 Gregorian — {currentGregorianMonth}
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-                        {gregorianBirthdays.map(({ student, day, turningAge }) => {
-                          const today = new Date();
-                          const isToday = day === today.getDate();
-                          const hAge = calculateHijriAge(student.date_of_birth);
-                          return (
-                            <div
-                              key={student.id}
-                              className={`flex items-center space-x-3 p-3 rounded-xl border ${
-                                isToday ? 'bg-yellow-100 border-[#e8c874] shadow-md' : 'bg-white/90 border-[#e8c874]/40'
-                              }`}
-                            >
-                              {student.photo_url ? (
-                                <img src={student.photo_url} alt={student.full_name} className="w-11 h-11 rounded-full object-cover ring-2 ring-[#e8c874] shrink-0" />
-                              ) : (
-                                <div className="w-11 h-11 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] shrink-0">
-                                  {student.full_name.charAt(0)}
-                                </div>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="text-xs font-bold text-[#16304e] truncate">{student.full_name}</p>
-                                <p className="text-[11px] text-slate-600 font-light">
-                                  <span className="font-bold text-[#16304e]">{day} {currentGregorianMonth}</span> • Turns <span className="font-bold text-amber-700">{turningAge}</span>
-                                  {isToday && <span className="ml-1.5 text-[9px] font-black text-white bg-[#16304e] px-1.5 py-0.5 rounded">TODAY 🎉</span>}
-                                </p>
-                                <p className="text-[10px] text-slate-400">{student.room_no} • {student.building} • Hijri: {hAge?.text}</p>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {hijriBirthdays.length > 0 && (
-                    <div>
-                      <p className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider mb-2 px-1">
-                        🌙 Hijri — <span className="font-hijri-ltr">{currentHijriMonth}</span>
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
-                        {hijriBirthdays.map(({ student, day, turningAge }) => {
-                          const today = moment();
-                          const isToday = day === today.iDate();
-                          const gAge = calculateAge(student.date_of_birth);
-                          return (
-                            <div
-                              key={student.id}
-                              className={`flex items-center space-x-3 p-3 rounded-xl border ${
-                                isToday ? 'bg-emerald-100 border-emerald-500 shadow-md' : 'bg-white/90 border-emerald-300/60'
-                              }`}
-                            >
-                              {student.photo_url ? (
-                                <img src={student.photo_url} alt={student.full_name} className="w-11 h-11 rounded-full object-cover ring-2 ring-emerald-500 shrink-0" />
-                              ) : (
-                                <div className="w-11 h-11 rounded-full bg-emerald-700 text-white flex items-center justify-center font-bold text-base ring-2 ring-emerald-400 shrink-0">
-                                  {student.full_name.charAt(0)}
-                                </div>
-                              )}
-                              <div className="min-w-0 flex-1">
-                                <p className="text-xs font-bold text-emerald-900 truncate">{student.full_name}</p>
-                                <p className="text-[11px] text-slate-600 font-light">
-                                  <span className="font-bold text-emerald-700 font-hijri-ltr">{day} {HIJRI_MONTHS_AR[moment().iMonth() + 1]}</span> • Turns <span className="font-bold text-emerald-800">{turningAge}</span>
-                                  {isToday && <span className="ml-1.5 text-[9px] font-black text-white bg-emerald-700 px-1.5 py-0.5 rounded">TODAY 🎉</span>}
-                                </p>
-                                <p className="text-[10px] text-slate-400">{student.room_no} • {student.building} • Greg: {gAge?.text}</p>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
           {successMsg && (
             <div className="bg-emerald-50/90 backdrop-blur-sm border-l-4 border-emerald-500 text-emerald-800 p-4 rounded-md shadow-sm font-light">
               {successMsg}
@@ -1109,6 +1127,156 @@ export default function Dashboard() {
             </div>
           )}
 
+          {/* HISTORY TAB — Suspended + Left students with Recall by ITS */}
+          {currentTab === 'history' && isAdmin && (
+            <div className="space-y-6">
+              {/* Recall Search */}
+              <div className="bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white rounded-2xl shadow-md border-2 border-[#16304e]/60 overflow-hidden">
+                <div className="p-5">
+                  <h2 className="text-lg font-bold tracking-wide text-[#e8c874] mb-1">🔍 Recall by ITS No</h2>
+                  <p className="text-xs text-blue-200 mb-4">Enter ITS number of a suspended or left student — their full record will be loaded and ready to resume.</p>
+                  <div className="flex gap-2 flex-wrap">
+                    <input
+                      type="text"
+                      placeholder="Enter ITS No or name..."
+                      value={recallSearch}
+                      onChange={(e) => setRecallSearch(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && handleRecallSearch()}
+                      className="flex-1 min-w-[240px] border-2 border-[#e8c874] rounded-lg px-4 py-2.5 text-sm text-[#16304e] bg-white focus:outline-none"
+                    />
+                    <button
+                      onClick={handleRecallSearch}
+                      className="bg-[#e8c874] text-[#16304e] px-5 py-2.5 rounded-lg text-sm font-bold shadow hover:bg-yellow-200 transition"
+                    >
+                      Search & Load
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Recall Modal-like inline display */}
+              {recallStudent && (
+                <div className="bg-white rounded-2xl shadow-xl border-2 border-emerald-500 overflow-hidden">
+                  <div className="p-4 bg-emerald-50 border-b border-emerald-200 flex justify-between items-center">
+                    <h3 className="text-base font-bold text-emerald-900">✅ Found Student — Ready to Resume</h3>
+                    <button onClick={() => { setRecallStudent(null); setRecallBedId(''); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
+                  </div>
+                  <div className="p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="flex flex-col items-center">
+                      {recallStudent.photo_url ? (
+                        <img src={recallStudent.photo_url} alt={recallStudent.full_name} className="w-28 h-28 rounded-full object-cover border-4 border-[#e8c874] shadow-lg" />
+                      ) : (
+                        <div className="w-28 h-28 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-5xl border-4 border-[#e8c874] shadow-lg">
+                          {recallStudent.full_name.charAt(0)}
+                        </div>
+                      )}
+                    </div>
+                    <div className="md:col-span-2 space-y-2">
+                      <h2 className="text-xl font-bold text-[#16304e]">{recallStudent.full_name}</h2>
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                        <div><span className="text-slate-500">ITS:</span> <span className="font-bold text-[#16304e]">{recallStudent.its_no}</span></div>
+                        <div><span className="text-slate-500">Laundry #:</span> <span className="font-bold text-emerald-700">#{recallStudent.laundry_no}</span> <span className="text-emerald-600 font-bold">(reserved)</span></div>
+                        <div><span className="text-slate-500">Status:</span> <span className="font-bold capitalize text-amber-700">{recallStudent.status}</span></div>
+                        {recallStudent.leave_date && <div><span className="text-slate-500">Left on:</span> <span className="font-bold">{formatGregorianDate(recallStudent.leave_date)}</span></div>}
+                        <div><span className="text-slate-500">Previous Room:</span> <span className="font-bold">{recallStudent.room_no}</span></div>
+                        <div><span className="text-slate-500">Previous Bed:</span> <span className="font-bold">{recallStudent.bed_no}</span></div>
+                        <div><span className="text-slate-500">Phone:</span> <span className="font-bold">{recallStudent.phone || 'N/A'}</span></div>
+                        <div><span className="text-slate-500">Parent:</span> <span className="font-bold">{recallStudent.parent_name || 'N/A'}</span></div>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="p-5 border-t border-slate-200 bg-blue-50/40">
+                    <label className="block text-sm font-semibold text-[#16304e] mb-2">Allot New Bed for {recallStudent.full_name}</label>
+                    <div className="flex gap-2 flex-wrap">
+                      <select
+                        value={recallBedId}
+                        onChange={(e) => setRecallBedId(e.target.value)}
+                        className="flex-1 min-w-[240px] border-2 border-[#16304e]/30 rounded-lg px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-[#e8c874] focus:outline-none"
+                      >
+                        <option value="">-- Select an empty bed --</option>
+                        {emptyBedsList.map(bed => (
+                          <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
+                        ))}
+                      </select>
+                      <button
+                        onClick={handleRecallResume}
+                        disabled={!recallBedId || isSubmitting}
+                        className="bg-emerald-600 text-white px-6 py-2.5 rounded-lg text-sm font-bold shadow hover:bg-emerald-700 disabled:opacity-50 transition"
+                      >
+                        {isSubmitting ? 'Resuming...' : '✅ Resume Student'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* History List */}
+              <div className="bg-white/80 backdrop-blur-md rounded-2xl shadow-md border-2 border-[#16304e]/60 overflow-hidden">
+                <div className="p-5 border-b border-[#16304e]/30 bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white">
+                  <h2 className="text-lg font-bold tracking-wide text-[#e8c874]">
+                    Student History
+                    <span className="text-xs font-bold bg-[#e8c874] text-[#16304e] px-2.5 py-1 rounded-full ml-2">
+                      {inactiveStudents.length}
+                    </span>
+                  </h2>
+                  <p className="text-xs text-blue-200 mt-1">All suspended and left students. Laundry numbers stay reserved forever.</p>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#16304e]/5 text-[#16304e] text-[10px] uppercase tracking-widest border-b border-[#16304e]/20">
+                        <th className="p-4 font-bold">Student</th>
+                        <th className="p-4 font-bold">ITS No</th>
+                        <th className="p-4 font-bold">Laundry No</th>
+                        <th className="p-4 font-bold">Status</th>
+                        <th className="p-4 font-bold">Last Room</th>
+                        <th className="p-4 font-bold">Left Date</th>
+                        <th className="p-4 font-bold">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/70">
+                      {inactiveStudents.map(s => (
+                        <tr key={s.id} className="hover:bg-blue-50/50 transition">
+                          <td className="p-4 flex items-center space-x-3">
+                            {s.photo_url ? <img src={s.photo_url} alt={s.full_name} className="w-10 h-10 rounded-full object-cover opacity-80" /> : <div className="w-10 h-10 rounded-full bg-slate-400 text-white flex items-center justify-center font-bold text-sm">{s.full_name.charAt(0)}</div>}
+                            <span className="font-semibold text-slate-600 text-sm">{s.full_name}</span>
+                          </td>
+                          <td className="p-4 text-slate-500 font-medium text-sm">{s.its_no}</td>
+                          <td className="p-4"><span className="bg-slate-200 text-slate-700 px-2 py-1 rounded-md font-bold text-xs">#{s.laundry_no}</span></td>
+                          <td className="p-4">
+                            <span className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase ${
+                              s.status === 'suspended' ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-700'
+                            }`}>
+                              {s.status}
+                            </span>
+                          </td>
+                          <td className="p-4 text-slate-500 text-xs">{s.room_no} • Bed {s.bed_no}</td>
+                          <td className="p-4 text-slate-500 text-xs">{s.leave_date ? formatGregorianDate(s.leave_date) : '-'}</td>
+                          <td className="p-4">
+                            <button
+                              onClick={() => { setRecallSearch(s.its_no); setRecallStudent(s); setRecallBedId(''); }}
+                              className="text-xs text-emerald-700 hover:text-emerald-900 font-bold underline"
+                            >
+                              Resume
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {inactiveStudents.length === 0 && (
+                        <tr>
+                          <td colSpan={7} className="p-10 text-center text-slate-400 font-light">
+                            No suspended or left students yet.
+                          </td>
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          )}
+
           {currentTab === 'users' && role === 'admin' && (
             <div className="bg-white/80 backdrop-blur-md rounded-2xl shadow-md border-2 border-[#16304e]/60 overflow-hidden">
               <div className="p-5 border-b border-[#16304e]/30 bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white">
@@ -1154,264 +1322,6 @@ export default function Dashboard() {
           )}
         </main>
 
-        {/* ADD/EDIT MODAL */}
-        {isModalOpen && (
-          <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6 max-h-[90vh] overflow-y-auto border-2 border-[#16304e]/40">
-              <div className="flex justify-between items-center mb-6">
-                <h2 className="text-xl font-bold tracking-wide text-[#16304e]">{editingStudentId ? 'Edit Student Profile' : 'Add New Student'}</h2>
-                <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
-              </div>
-              {errorMsg && <div className="bg-red-50 text-red-600 p-3 rounded-lg mb-4 text-sm font-medium border border-red-200">{errorMsg}</div>}
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div className="flex justify-center mb-4">
-                  <div className="w-28 h-28 rounded-full border-2 border-dashed border-[#e8c874] flex items-center justify-center bg-amber-50/50 relative overflow-hidden">
-                    {photoPreviewUrl ? (
-                      <img src={photoPreviewUrl} className="w-full h-full object-cover" />
-                    ) : existingPhotoUrl ? (
-                      <img src={existingPhotoUrl} className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-[10px] text-[#16304e] font-medium text-center px-2">Upload Photo</span>
-                    )}
-                    <input type="file" accept="image/*" onChange={(e) => handlePhotoSelect(e)} className="absolute inset-0 opacity-0 cursor-pointer" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">ITS Number</label>
-                    <input required type="text" value={formData.its_no} onChange={e => setFormData({...formData, its_no: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Full Name</label>
-                    <input required type="text" value={formData.full_name} onChange={e => setFormData({...formData, full_name: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Date of Birth (Gregorian)</label>
-                    <input
-                      type="date"
-                      value={formData.date_of_birth}
-                      onChange={e => setFormData({...formData, date_of_birth: e.target.value})}
-                      className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
-                    />
-                    {formData.date_of_birth && (
-                      <div className="text-[11px] mt-1 space-y-0.5">
-                        <p className="text-emerald-700 font-bold font-hijri-ltr">
-                          🌙 Hijri: {formatHijriDate(formData.date_of_birth)} • {calculateHijriAge(formData.date_of_birth)?.text}
-                        </p>
-                        <p className="text-slate-600 font-medium">
-                          📅 Gregorian: {formatGregorianDate(formData.date_of_birth)} • {calculateAge(formData.date_of_birth)?.text}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">City</label>
-                    <input type="text" value={formData.city} onChange={e => setFormData({...formData, city: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Phone</label>
-                    <input type="tel" value={formData.phone} onChange={e => setFormData({...formData, phone: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Parent Name</label>
-                    <input type="text" value={formData.parent_name} onChange={e => setFormData({...formData, parent_name: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Parent Phone</label>
-                  <input type="tel" value={formData.parent_phone} onChange={e => setFormData({...formData, parent_phone: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
-                </div>
-                {!editingStudentId && (
-                  <div>
-                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Allot Bed</label>
-                    <select required value={formData.selected_bed} onChange={e => setFormData({...formData, selected_bed: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none bg-white">
-                      <option value="">-- Select an empty bed --</option>
-                      {emptyBedsList.map(bed => (
-                        <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <div className="pt-6 flex justify-end space-x-3">
-                  <button type="button" onClick={() => setIsModalOpen(false)} className="px-5 py-2.5 border border-slate-300 rounded-lg text-slate-700 font-medium text-sm hover:bg-slate-50 transition">Cancel</button>
-                  <button type="submit" disabled={isSubmitting} className="px-5 py-2.5 bg-[#16304e] text-[#e8c874] font-bold text-sm tracking-wide rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 transition shadow">
-                    {isSubmitting ? 'Saving...' : (editingStudentId ? 'Update Profile' : 'Save & Allot Bed')}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        )}
-
-        {/* CROP MODAL */}
-        {isCropModalOpen && rawImageUrl && (
-          <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border-2 border-[#16304e]/40">
-              <div className="p-4 border-b border-slate-200 flex justify-between items-center">
-                <h3 className="text-base font-bold text-[#16304e]">{cropTargetStudent ? `Photo for ${cropTargetStudent.full_name}` : 'Adjust Photo'}</h3>
-                <button onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); setCropTargetStudent(null); setCroppedAreaPixels(null); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
-              </div>
-
-              <div className="relative w-full h-72 bg-slate-900">
-                <Cropper
-                  image={rawImageUrl}
-                  crop={crop}
-                  zoom={zoom}
-                  aspect={1}
-                  cropShape="round"
-                  showGrid={false}
-                  onCropChange={setCrop}
-                  onZoomChange={setZoom}
-                  onCropComplete={onCropComplete}
-                />
-              </div>
-
-              <div className="p-4 space-y-4">
-                <div>
-                  <label className="text-xs font-semibold text-[#16304e] uppercase tracking-wider mb-2 block">
-                    Zoom — drag the image to reposition
-                  </label>
-                  <input
-                    type="range"
-                    min={1}
-                    max={3}
-                    step={0.01}
-                    value={zoom}
-                    onChange={(e) => setZoom(parseFloat(e.target.value))}
-                    className="w-full accent-[#16304e]"
-                  />
-                </div>
-
-                <div className="flex justify-end space-x-2 pt-2">
-                  <button
-                    onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); setCropTargetStudent(null); setCroppedAreaPixels(null); }}
-                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={applyCrop}
-                    disabled={!croppedAreaPixels}
-                    className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 shadow"
-                  >
-                    Apply
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* BULK PHOTO MODAL */}
-        {isBulkPhotoOpen && (
-          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 z-50">
-            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-3xl h-[92vh] flex flex-col overflow-hidden border-2 border-[#16304e]/40">
-              
-              {/* Header */}
-              <div className="p-4 border-b-2 border-[#e8c874] bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white flex justify-between items-center">
-                <div className="flex items-center gap-3">
-                  <span className="text-2xl">📸</span>
-                  <div>
-                    <h3 className="text-base font-bold tracking-wide text-[#e8c874]">Bulk Photo Upload</h3>
-                    <p className="text-[10px] text-blue-200">Upload photos for students quickly</p>
-                  </div>
-                </div>
-                <button onClick={() => setIsBulkPhotoOpen(false)} className="text-white/80 hover:text-white text-3xl font-light">&times;</button>
-              </div>
-
-              {/* Filters */}
-              <div className="p-3 border-b border-slate-200 bg-blue-50/40 flex flex-col sm:flex-row gap-2 items-center">
-                <div className="flex bg-white p-1 rounded-lg border border-[#16304e]/20 flex-shrink-0">
-                  <button
-                    onClick={() => setBulkFilter('missing')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
-                      bulkFilter === 'missing' ? 'bg-[#16304e] text-[#e8c874]' : 'text-[#16304e] hover:bg-blue-50'
-                    }`}
-                  >
-                    Missing Photos ({students.filter(s => !s.photo_url).length})
-                  </button>
-                  <button
-                    onClick={() => setBulkFilter('all')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
-                      bulkFilter === 'all' ? 'bg-[#16304e] text-[#e8c874]' : 'text-[#16304e] hover:bg-blue-50'
-                    }`}
-                  >
-                    All Students ({students.length})
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  placeholder="Search name or ITS..."
-                  value={bulkSearch}
-                  onChange={(e) => setBulkSearch(e.target.value)}
-                  className="flex-1 w-full border border-[#16304e]/20 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#e8c874] focus:outline-none bg-white text-[#16304e]"
-                />
-              </div>
-
-              {/* List */}
-              <div className="flex-1 overflow-y-auto p-3 bg-slate-50">
-                {bulkStudents.length === 0 ? (
-                  <div className="text-center py-20 text-slate-400">
-                    <p className="text-4xl mb-2">✅</p>
-                    <p className="font-semibold text-slate-500">
-                      {bulkFilter === 'missing' ? 'All students have photos!' : 'No students found'}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {bulkStudents.map(student => (
-                      <div key={student.id} className={`flex items-center space-x-3 p-3 rounded-xl border-2 ${student.photo_url ? 'border-emerald-200 bg-emerald-50/40' : 'border-[#e8c874]/60 bg-white'}`}>
-                        {student.photo_url ? (
-                          <img src={student.photo_url} alt={student.full_name} className="w-14 h-14 rounded-full object-cover ring-2 ring-emerald-400 shrink-0" />
-                        ) : (
-                          <div className="w-14 h-14 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-lg ring-2 ring-[#e8c874] shrink-0">
-                            {student.full_name.charAt(0)}
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs font-bold text-[#16304e] truncate">{student.full_name}</p>
-                          <p className="text-[10px] text-slate-500 font-medium">{student.room_no} • Bed {student.bed_no}</p>
-                          <p className="text-[10px] text-slate-400">ITS: {student.its_no}</p>
-                        </div>
-                        <label className={`px-3 py-2 rounded-lg text-[11px] font-bold cursor-pointer transition shrink-0 ${
-                          uploadingId === student.id 
-                            ? 'bg-slate-200 text-slate-500 cursor-wait'
-                            : student.photo_url
-                              ? 'bg-blue-50 text-[#16304e] border-2 border-[#16304e]/30 hover:bg-blue-100'
-                              : 'bg-[#e8c874] text-[#16304e] hover:bg-yellow-200 shadow-sm'
-                        }`}>
-                          {uploadingId === student.id ? 'Uploading...' : student.photo_url ? 'Replace' : 'Upload'}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            disabled={uploadingId !== null}
-                            onChange={(e) => handlePhotoSelect(e, student)}
-                          />
-                        </label>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Footer */}
-              <div className="p-3 border-t border-slate-200 bg-white flex justify-between items-center">
-                <p className="text-[11px] text-slate-500">
-                  {students.filter(s => !s.photo_url).length} students still need photos
-                </p>
-                <button onClick={() => setIsBulkPhotoOpen(false)} className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] shadow">
-                  Done
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
         {/* PROFILE MODAL */}
         {profileBed && profileStudent && (
           <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
@@ -1439,29 +1349,59 @@ export default function Dashboard() {
                     <span className="text-slate-500">DOB (Gregorian)</span>
                     <span className="text-[#16304e] font-bold text-right">📅 {formatGregorianDate(profileStudent.date_of_birth)}</span>
                   </div>
-                  {calculateHijriAge(profileStudent.date_of_birth) && (
-                    <div className="flex justify-between text-xs font-medium">
-                      <span className="text-slate-500">Hijri Age</span>
-                      <span className="text-emerald-700 font-bold">{calculateHijriAge(profileStudent.date_of_birth)?.text}</span>
-                    </div>
-                  )}
-                  {calculateAge(profileStudent.date_of_birth) && (
-                    <div className="flex justify-between text-xs font-medium">
-                      <span className="text-slate-500">Gregorian Age</span>
-                      <span className="text-[#16304e] font-bold">{calculateAge(profileStudent.date_of_birth)?.text}</span>
-                    </div>
-                  )}
                   <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Phone</span><span className="text-[#16304e] font-bold">{profileStudent.phone || 'N/A'}</span></div>
                 </div>
                 <div className="flex flex-col space-y-2">
                   {canEdit && (
-                    <button onClick={() => openEditModal(profileStudent)} className="w-full py-2.5 bg-blue-50 text-[#16304e] font-semibold text-sm tracking-wide rounded-lg border-2 border-[#16304e]/30 hover:bg-blue-100 transition">Edit Profile & Photo</button>
+                    <button onClick={() => openEditModal(profileStudent)} className="w-full py-2.5 bg-blue-50 text-[#16304e] font-semibold text-sm tracking-wide rounded-lg border-2 border-[#16304e]/30 hover:bg-blue-100 transition">Edit Profile</button>
                   )}
-                  {canVacate && (
-                    <button onClick={handleVacate} disabled={isSubmitting} className="w-full py-2.5 bg-red-50 text-red-600 font-semibold text-sm tracking-wide rounded-lg border-2 border-red-200 hover:bg-red-100 transition">{isSubmitting ? 'Vacating...' : 'Vacate Bed'}</button>
+                  {isAdmin && (
+                    <>
+                      <button onClick={() => { setTransferStudent(profileStudent); setTransferNewBedId(''); }} className="w-full py-2.5 bg-amber-50 text-amber-700 font-semibold text-sm tracking-wide rounded-lg border-2 border-amber-300 hover:bg-amber-100 transition">🔄 Transfer Bed</button>
+                      <button onClick={handleSuspend} disabled={isSubmitting} className="w-full py-2.5 bg-orange-50 text-orange-600 font-semibold text-sm tracking-wide rounded-lg border-2 border-orange-200 hover:bg-orange-100 transition">
+                        {isSubmitting ? 'Suspending...' : '⏸ Suspend (Temporary)'}
+                      </button>
+                      <button onClick={handleVacate} disabled={isSubmitting} className="w-full py-2.5 bg-red-50 text-red-600 font-semibold text-sm tracking-wide rounded-lg border-2 border-red-200 hover:bg-red-100 transition">
+                        {isSubmitting ? 'Vacating...' : '❌ Vacate (Permanent)'}
+                      </button>
+                    </>
                   )}
                   <button onClick={() => { setProfileBed(null); setProfileStudent(null); }} className="w-full py-2.5 bg-slate-100 text-slate-700 font-semibold text-sm tracking-wide rounded-lg hover:bg-slate-200 transition">Close</button>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TRANSFER BED MODAL */}
+        {transferStudent && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-md p-6 border-2 border-amber-400">
+              <div className="flex justify-between items-center mb-4">
+                <h2 className="text-lg font-bold text-[#16304e]">🔄 Transfer Bed</h2>
+                <button onClick={() => { setTransferStudent(null); setTransferNewBedId(''); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
+              </div>
+              <div className="bg-amber-50 p-3 rounded-lg border border-amber-200 mb-4">
+                <p className="text-xs text-slate-500">Transferring</p>
+                <p className="font-bold text-[#16304e]">{transferStudent.full_name}</p>
+                <p className="text-xs text-slate-600 mt-1">From: <span className="font-bold">{transferStudent.room_no} • Bed {transferStudent.bed_no}</span></p>
+              </div>
+              <label className="block text-sm font-semibold text-[#16304e] mb-2">Select New Empty Bed</label>
+              <select
+                value={transferNewBedId}
+                onChange={(e) => setTransferNewBedId(e.target.value)}
+                className="w-full border-2 border-[#16304e]/30 rounded-lg px-3 py-2.5 text-sm mb-4 focus:ring-2 focus:ring-amber-400 focus:outline-none"
+              >
+                <option value="">-- Select an empty bed --</option>
+                {emptyBedsList.map(bed => (
+                  <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
+                ))}
+              </select>
+              <div className="flex justify-end gap-2">
+                <button onClick={() => { setTransferStudent(null); setTransferNewBedId(''); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm">Cancel</button>
+                <button onClick={handleTransfer} disabled={!transferNewBedId || isSubmitting} className="px-5 py-2 bg-amber-600 text-white font-bold text-sm rounded-lg hover:bg-amber-700 disabled:opacity-50">
+                  {isSubmitting ? 'Transferring...' : 'Confirm Transfer'}
+                </button>
               </div>
             </div>
           </div>
