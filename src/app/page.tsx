@@ -12,7 +12,7 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "eyJhbGciOi
 const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
 type Bed = { id: string; building: string; flat_no: string; room_no: string; bed_no: string; status: string; student_its: string | null; };
-type Student = { id: string; its_no: string; full_name: string; laundry_no: number; building: string; room_no: string; bed_no: string; phone: string; parent_name: string; parent_phone: string; city: string; photo_url?: string; date_of_birth?: string; status: string; leave_date?: string; };
+type Student = { id: string; its_no: string; full_name: string; laundry_no: number; building: string; room_no: string; bed_no: string; phone: string; parent_name: string; parent_phone: string; city: string; photo_url?: string; date_of_birth?: string; status: string; leave_date?: string; email?: string; whatsapp?: string; };
 type AppUser = { id: string; username: string; password: string; role: 'admin' | 'user'; };
 
 const HIJRI_MONTHS_AR = ['', 'محرم', 'صفر', 'ربيع الأول', 'ربيع الآخر', 'جمادى الأولى', 'جمادى الآخرة', 'رجب', 'شعبان', 'رمضان', 'شوال', 'ذو القعدة', 'ذو الحجة'];
@@ -83,6 +83,15 @@ function getGenderFromBuilding(building?: string): 'boys' | 'girls' | null {
   return building === 'B6' ? 'girls' : 'boys';
 }
 
+function formatWhatsAppNumber(phone?: string): string {
+  if (!phone) return '';
+  const digits = phone.replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length === 10 && digits.startsWith('0')) return '91' + digits.slice(1);
+  if (digits.length === 10 && !digits.startsWith('0')) return '91' + digits;
+  return digits;
+}
+
 async function getCroppedImg(imageSrc: string, pixelCrop: Area): Promise<File> {
   const image = await new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
@@ -125,7 +134,7 @@ export default function Dashboard() {
   const [occupancyBuildingFilter, setOccupancyBuildingFilter] = useState<'ALL' | 'B5' | 'C2' | 'B6'>('ALL');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingStudentId, setEditingStudentId] = useState<string | null>(null);
-  const [formData, setFormData] = useState({ its_no: '', full_name: '', phone: '', parent_name: '', parent_phone: '', city: '', selected_bed: '', date_of_birth: '' });
+  const [formData, setFormData] = useState({ its_no: '', full_name: '', phone: '', parent_name: '', parent_phone: '', city: '', selected_bed: '', date_of_birth: '', email: '', whatsapp: '' });
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [photoPreviewUrl, setPhotoPreviewUrl] = useState<string>('');
   const [existingPhotoUrl, setExistingPhotoUrl] = useState<string>('');
@@ -148,13 +157,11 @@ export default function Dashboard() {
   const [bulkSearch, setBulkSearch] = useState('');
   const [uploadingId, setUploadingId] = useState<string | null>(null);
 
-  // Transfer & Resume modals
   const [transferStudent, setTransferStudent] = useState<Student | null>(null);
   const [transferNewBedId, setTransferNewBedId] = useState<string>('');
   const [resumeStudent, setResumeStudent] = useState<Student | null>(null);
   const [resumeNewBedId, setResumeNewBedId] = useState<string>('');
 
-  // Recall by ITS (History tab)
   const [recallSearch, setRecallSearch] = useState('');
   const [recallStudent, setRecallStudent] = useState<Student | null>(null);
   const [recallBedId, setRecallBedId] = useState<string>('');
@@ -169,7 +176,6 @@ export default function Dashboard() {
   const [users, setUsers] = useState<AppUser[]>([]);
   const [newUser, setNewUser] = useState({ username: '', password: '', role: 'user' });
 
-  // Change password modal states
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -184,7 +190,6 @@ export default function Dashboard() {
     if (savedUser) setUsername(savedUser);
   }, []);
 
-  // Lock background scroll while any modal is open
   useEffect(() => {
     const anyModalOpen =
       isModalOpen ||
@@ -252,13 +257,9 @@ export default function Dashboard() {
     setCurrentTab('dashboard');
   }
 
-  // ═══════════════════════════════════════════════
-  //  CHANGE PASSWORD
-  // ═══════════════════════════════════════════════
   async function handleChangePassword(e: React.FormEvent) {
     e.preventDefault();
     setChangePasswordError('');
-
     if (newPassword.length < 6) {
       setChangePasswordError('New password must be at least 6 characters.');
       return;
@@ -274,7 +275,6 @@ export default function Dashboard() {
 
     setIsChangingPassword(true);
     try {
-      // Verify current password
       const { data: userData, error: userError } = await supabase
         .from('app_users')
         .select('id, password')
@@ -284,7 +284,6 @@ export default function Dashboard() {
       if (userError || !userData) throw new Error('Could not verify current password.');
       if (userData.password !== currentPassword) throw new Error('Current password is incorrect.');
 
-      // Update password
       const { error: updateError } = await supabase
         .from('app_users')
         .update({ password: newPassword })
@@ -295,9 +294,7 @@ export default function Dashboard() {
       setSuccessMsg('✅ Password changed successfully!');
       setTimeout(() => setSuccessMsg(''), 5000);
       setIsChangePasswordOpen(false);
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
+      setCurrentPassword(''); setNewPassword(''); setConfirmPassword('');
     } catch (error: any) {
       setChangePasswordError(error?.message || 'Failed to change password.');
     } finally {
@@ -313,7 +310,7 @@ export default function Dashboard() {
   function openAddModal() {
     if (!canAdd) return;
     setEditingStudentId(null);
-    setFormData({ its_no: '', full_name: '', phone: '', parent_name: '', parent_phone: '', city: '', selected_bed: '', date_of_birth: '' });
+    setFormData({ its_no: '', full_name: '', phone: '', parent_name: '', parent_phone: '', city: '', selected_bed: '', date_of_birth: '', email: '', whatsapp: '' });
     setPhotoFile(null); setPhotoPreviewUrl(''); setExistingPhotoUrl(''); setErrorMsg('');
     setIsModalOpen(true);
   }
@@ -325,7 +322,9 @@ export default function Dashboard() {
       its_no: student.its_no, full_name: student.full_name, phone: student.phone || '',
       parent_name: student.parent_name || '', parent_phone: student.parent_phone || '', city: student.city || '',
       selected_bed: '',
-      date_of_birth: student.date_of_birth ? student.date_of_birth.slice(0, 10) : ''
+      date_of_birth: student.date_of_birth ? student.date_of_birth.slice(0, 10) : '',
+      email: student.email || '',
+      whatsapp: student.whatsapp || ''
     });
     setPhotoFile(null); setPhotoPreviewUrl(''); setExistingPhotoUrl(student.photo_url || ''); setErrorMsg('');
     setIsModalOpen(true); setProfileBed(null); setProfileStudent(null);
@@ -350,7 +349,6 @@ export default function Dashboard() {
   async function applyCrop() {
     if (!croppedAreaPixels) return;
     const croppedFile = await getCroppedImg(rawImageUrl, croppedAreaPixels);
-
     if (cropTargetStudent) {
       await uploadBulkPhoto(cropTargetStudent, croppedFile);
       setCropTargetStudent(null);
@@ -358,7 +356,6 @@ export default function Dashboard() {
       setPhotoFile(croppedFile);
       setPhotoPreviewUrl(URL.createObjectURL(croppedFile));
     }
-
     setIsCropModalOpen(false);
     URL.revokeObjectURL(rawImageUrl);
     setRawImageUrl('');
@@ -399,12 +396,15 @@ export default function Dashboard() {
       }
 
       const dobValue = formData.date_of_birth || null;
+      const emailValue = formData.email || null;
+      const whatsappValue = formData.whatsapp || null;
 
       if (editingStudentId) {
         const { error: updateError } = await supabase.from('students').update({
           its_no: formData.its_no, full_name: formData.full_name, phone: formData.phone,
           parent_name: formData.parent_name, parent_phone: formData.parent_phone, city: formData.city,
-          photo_url: photoUrl, date_of_birth: dobValue
+          photo_url: photoUrl, date_of_birth: dobValue,
+          email: emailValue, whatsapp: whatsappValue
         }).eq('id', editingStudentId);
         if (updateError) throw updateError;
         setSuccessMsg(`Student profile updated!`);
@@ -421,7 +421,8 @@ export default function Dashboard() {
           parent_name: formData.parent_name, parent_phone: formData.parent_phone, city: formData.city,
           building: selectedBed.building, room_no: selectedBed.room_no, bed_no: selectedBed.bed_no,
           laundry_no: nextLaundryNo, joining_date: new Date().toISOString(), photo_url: photoUrl,
-          date_of_birth: dobValue
+          date_of_birth: dobValue,
+          email: emailValue, whatsapp: whatsappValue
         }]);
         if (studentError) throw studentError;
 
@@ -446,6 +447,29 @@ export default function Dashboard() {
     setProfileStudent(students.find(s => s.its_no === bed.student_its) || null);
   }
 
+  function shareViaWhatsApp(student: Student) {
+    const number = formatWhatsAppNumber(student.whatsapp || student.parent_phone || student.phone || '');
+    if (!number) {
+      alert('No WhatsApp number available for this student.');
+      return;
+    }
+    const message = `Assalamu Alaikum,\n\nThis is a message from Maskan e Saifee Hostel.\n\nStudent: ${student.full_name}\nITS: ${student.its_no}\nRoom: ${student.room_no} - Bed ${student.bed_no}\nLaundry No: #${student.laundry_no}\n\nJazakAllah Khair.`;
+    const url = `https://wa.me/${number}?text=${encodeURIComponent(message)}`;
+    window.open(url, '_blank');
+  }
+
+  function shareViaEmail(student: Student) {
+    const to = student.email || '';
+    if (!to) {
+      alert('No email address available for this student.');
+      return;
+    }
+    const subject = `Maskan e Saifee - ${student.full_name}`;
+    const body = `Assalamu Alaikum,\n\nThis is a message from Maskan e Saifee Hostel.\n\nStudent: ${student.full_name}\nITS: ${student.its_no}\nRoom: ${student.room_no} - Bed ${student.bed_no}\nLaundry No: #${student.laundry_no}\n\nJazakAllah Khair.`;
+    const url = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    window.location.href = url;
+  }
+
   async function handleTransfer() {
     if (!isAdmin || !transferStudent || !transferNewBedId) return;
     setIsSubmitting(true);
@@ -461,11 +485,9 @@ export default function Dashboard() {
       }
 
       const oldBed = beds.find(b => b.student_its === transferStudent.its_no && b.status === 'occupied');
-
       if (oldBed) {
         await supabase.from('beds').update({ status: 'empty', student_its: null }).eq('id', oldBed.id);
       }
-
       await supabase.from('beds').update({ status: 'occupied', student_its: transferStudent.its_no }).eq('id', newBed.id);
 
       const { error: updateErr } = await supabase.from('students').update({
@@ -606,12 +628,13 @@ export default function Dashboard() {
     `maskan-saifee-students-${studentBuildingFilter === 'ALL' ? 'all' : studentBuildingFilter}-${new Date().toISOString().slice(0, 10)}`;
 
   function handleExportCSV() {
-    const headers = ['Laundry No', 'ITS No', 'Full Name', 'DOB (Hijri)', 'DOB (Gregorian)', 'Age (Hijri)', 'Age (Gregorian)', 'Building', 'Room No', 'Bed No', 'Phone', 'Parent Name', 'Parent Phone', 'City'];
+    const headers = ['Laundry No', 'ITS No', 'Full Name', 'Email', 'WhatsApp', 'DOB (Hijri)', 'DOB (Gregorian)', 'Age (Hijri)', 'Age (Gregorian)', 'Building', 'Room No', 'Bed No', 'Phone', 'Parent Name', 'Parent Phone', 'City'];
     const rows = filteredStudents.map(s => {
       const hAge = calculateHijriAge(s.date_of_birth);
       const gAge = calculateAge(s.date_of_birth);
       return [
         s.laundry_no, s.its_no, `"${(s.full_name || '').replace(/"/g, '""')}"`,
+        s.email || '', s.whatsapp || '',
         formatHijriDate(s.date_of_birth), s.date_of_birth || '',
         hAge?.text || '', gAge?.text || '',
         s.building, s.room_no, s.bed_no, s.phone || '', s.parent_name || '', s.parent_phone || '', s.city || ''
@@ -628,12 +651,13 @@ export default function Dashboard() {
   }
 
   function handleExportExcel() {
-    const headers = ['Laundry No', 'ITS No', 'Full Name', 'DOB (Hijri)', 'DOB (Gregorian)', 'Age (Hijri)', 'Age (Gregorian)', 'Building', 'Room No', 'Bed No', 'Phone', 'Parent Name', 'Parent Phone', 'City'];
+    const headers = ['Laundry No', 'ITS No', 'Full Name', 'Email', 'WhatsApp', 'DOB (Hijri)', 'DOB (Gregorian)', 'Age (Hijri)', 'Age (Gregorian)', 'Building', 'Room No', 'Bed No', 'Phone', 'Parent Name', 'Parent Phone', 'City'];
     const rows = filteredStudents.map(s => {
       const hAge = calculateHijriAge(s.date_of_birth);
       const gAge = calculateAge(s.date_of_birth);
       return [
-        s.laundry_no, s.its_no, s.full_name, formatHijriDate(s.date_of_birth), s.date_of_birth || '',
+        s.laundry_no, s.its_no, s.full_name, s.email || '', s.whatsapp || '',
+        formatHijriDate(s.date_of_birth), s.date_of_birth || '',
         hAge?.text || '', gAge?.text || '',
         s.building, s.room_no, s.bed_no, s.phone || '', s.parent_name || '', s.parent_phone || '', s.city || ''
       ];
@@ -666,18 +690,18 @@ export default function Dashboard() {
     const tableData = filteredStudents.map(s => {
       const hAge = calculateHijriAge(s.date_of_birth);
       return [
-        s.laundry_no, s.its_no, s.full_name, formatHijriDate(s.date_of_birth),
-        hAge?.text || '-', s.building, s.room_no, s.bed_no, s.phone || '-'
+        s.laundry_no, s.its_no, s.full_name, s.email || '-', s.whatsapp || '-',
+        formatHijriDate(s.date_of_birth), hAge?.text || '-', s.building, s.room_no, s.bed_no, s.phone || '-'
       ];
     });
 
     autoTable(doc, {
-      head: [['Laundry #', 'ITS No', 'Full Name', 'DOB (Hijri)', 'Age (Hijri)', 'Bldg', 'Room', 'Bed', 'Phone']],
+      head: [['Laundry #', 'ITS No', 'Full Name', 'Email', 'WhatsApp', 'DOB (Hijri)', 'Age (Hijri)', 'Bldg', 'Room', 'Bed', 'Phone']],
       body: tableData,
       startY: 25,
-      styles: { fontSize: 8 },
+      styles: { fontSize: 7 },
       headStyles: { fillColor: [22, 48, 78] },
-      margin: { top: 25, left: 10, right: 10, bottom: 10 },
+      margin: { top: 25, left: 8, right: 8, bottom: 10 },
     });
 
     doc.save(`${exportFileNameBase()}.pdf`);
@@ -730,7 +754,7 @@ export default function Dashboard() {
 
       <div className="relative z-10">
         
-        {/* NAVY HEADER */}
+        {/* HEADER */}
         <header className="bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white shadow-lg sticky top-0 z-20">
           <div className="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center flex-wrap gap-2">
             <div className="flex items-center space-x-3">
@@ -792,6 +816,90 @@ export default function Dashboard() {
 
         <main className="max-w-6xl mx-auto p-4 mt-6 space-y-6">
           
+          {/* BIRTHDAY BANNERS */}
+          {(gregorianBirthdays.length > 0 || hijriBirthdays.length > 0) && (
+            <div className="bg-gradient-to-r from-amber-50 to-yellow-50 border-2 border-[#e8c874] rounded-2xl shadow-sm overflow-hidden">
+              <div className="px-5 py-3 flex justify-between items-center bg-gradient-to-r from-[#e8c874]/30 to-yellow-100/50 border-b border-[#e8c874]/60">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xl">🎂</span>
+                  <h3 className="text-sm font-bold text-[#16304e] tracking-wide">Birthdays this month</h3>
+                  {gregorianBirthdays.length > 0 && (
+                    <span className="text-[10px] font-bold bg-[#16304e] text-[#e8c874] px-2 py-0.5 rounded-full">Gregorian: {gregorianBirthdays.length}</span>
+                  )}
+                  {hijriBirthdays.length > 0 && (
+                    <span className="text-[10px] font-bold bg-emerald-700 text-white px-2 py-0.5 rounded-full">Hijri: {hijriBirthdays.length}</span>
+                  )}
+                </div>
+                <button onClick={() => setShowBirthdays(!showBirthdays)} className="text-xs font-semibold text-[#16304e] hover:text-blue-900 underline">
+                  {showBirthdays ? 'Hide' : 'Show'}
+                </button>
+              </div>
+              {showBirthdays && (
+                <div className="p-4 space-y-4">
+                  {gregorianBirthdays.length > 0 && (
+                    <div>
+                      <p className="text-[11px] font-bold text-[#16304e] uppercase tracking-wider mb-2 px-1">📅 Gregorian — {currentGregorianMonth}</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                        {gregorianBirthdays.map(({ student, day, turningAge }) => {
+                          const today = new Date();
+                          const isToday = day === today.getDate();
+                          const hAge = calculateHijriAge(student.date_of_birth);
+                          return (
+                            <div key={student.id} className={`flex items-center space-x-3 p-3 rounded-xl border ${isToday ? 'bg-yellow-100 border-[#e8c874] shadow-md' : 'bg-white/90 border-[#e8c874]/40'}`}>
+                              {student.photo_url ? (
+                                <img src={student.photo_url} alt={student.full_name} className="w-11 h-11 rounded-full object-cover ring-2 ring-[#e8c874] shrink-0" />
+                              ) : (
+                                <div className="w-11 h-11 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] shrink-0">{student.full_name.charAt(0)}</div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-bold text-[#16304e] truncate">{student.full_name}</p>
+                                <p className="text-[11px] text-slate-600 font-light">
+                                  <span className="font-bold text-[#16304e]">{day} {currentGregorianMonth}</span> • Turns <span className="font-bold text-amber-700">{turningAge}</span>
+                                  {isToday && <span className="ml-1.5 text-[9px] font-black text-white bg-[#16304e] px-1.5 py-0.5 rounded">TODAY 🎉</span>}
+                                </p>
+                                <p className="text-[10px] text-slate-400">{student.room_no} • {student.building} • Hijri: {hAge?.text}</p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {hijriBirthdays.length > 0 && (
+                    <div>
+                      <p className="text-[11px] font-bold text-emerald-800 uppercase tracking-wider mb-2 px-1">🌙 Hijri — <span className="font-hijri-ltr">{currentHijriMonth}</span></p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+                        {hijriBirthdays.map(({ student, day, turningAge }) => {
+                          const today = moment();
+                          const isToday = day === today.iDate();
+                          const gAge = calculateAge(student.date_of_birth);
+                          return (
+                            <div key={student.id} className={`flex items-center space-x-3 p-3 rounded-xl border ${isToday ? 'bg-emerald-100 border-emerald-500 shadow-md' : 'bg-white/90 border-emerald-300/60'}`}>
+                              {student.photo_url ? (
+                                <img src={student.photo_url} alt={student.full_name} className="w-11 h-11 rounded-full object-cover ring-2 ring-emerald-500 shrink-0" />
+                              ) : (
+                                <div className="w-11 h-11 rounded-full bg-emerald-700 text-white flex items-center justify-center font-bold text-base ring-2 ring-emerald-400 shrink-0">{student.full_name.charAt(0)}</div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <p className="text-xs font-bold text-emerald-900 truncate">{student.full_name}</p>
+                                <p className="text-[11px] text-slate-600 font-light">
+                                  <span className="font-bold text-emerald-700 font-hijri-ltr">{day} {HIJRI_MONTHS_AR[moment().iMonth() + 1]}</span> • Turns <span className="font-bold text-emerald-800">{turningAge}</span>
+                                  {isToday && <span className="ml-1.5 text-[9px] font-black text-white bg-emerald-700 px-1.5 py-0.5 rounded">TODAY 🎉</span>}
+                                </p>
+                                <p className="text-[10px] text-slate-400">{student.room_no} • {student.building} • Greg: {gAge?.text}</p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
           {successMsg && (
             <div className="bg-emerald-50/90 backdrop-blur-sm border-l-4 border-emerald-500 text-emerald-800 p-4 rounded-md shadow-sm font-light">
               {successMsg}
@@ -828,15 +936,7 @@ export default function Dashboard() {
                   <p className="text-[10px] font-bold uppercase tracking-widest text-[#16304e]/70 mb-2 px-1">Filter by Building</p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {(['ALL', 'B5', 'C2', 'B6'] as const).map(b => (
-                      <button
-                        key={b}
-                        onClick={() => setOccupancyBuildingFilter(b)}
-                        className={`w-full text-center px-3 py-2 rounded-lg text-xs font-bold tracking-wide transition border-2 ${
-                          occupancyBuildingFilter === b
-                            ? 'bg-[#16304e] text-[#e8c874] border-[#16304e] shadow-sm'
-                            : 'bg-white text-[#16304e] border-[#16304e]/20 hover:border-[#e8c874]'
-                        }`}
-                      >
+                      <button key={b} onClick={() => setOccupancyBuildingFilter(b)} className={`w-full text-center px-3 py-2 rounded-lg text-xs font-bold tracking-wide transition border-2 ${occupancyBuildingFilter === b ? 'bg-[#16304e] text-[#e8c874] border-[#16304e] shadow-sm' : 'bg-white text-[#16304e] border-[#16304e]/20 hover:border-[#e8c874]'}`}>
                         {b === 'ALL' ? 'All Buildings' : b === 'B6' ? 'B6 (Girls)' : `${b} (Boys)`}
                       </button>
                     ))}
@@ -854,9 +954,7 @@ export default function Dashboard() {
                   <div key={building} className="bg-white/70 backdrop-blur-md p-6 rounded-2xl shadow-md border-2 border-[#16304e]/60 mb-6">
                     <h3 className="text-xl font-bold tracking-wide mb-5 text-[#16304e] border-b-2 border-[#e8c874] pb-2 flex items-center">
                       {building} Occupants 
-                      <span className="ml-3 text-[10px] font-bold uppercase tracking-widest text-[#16304e] bg-[#e8c874] px-2.5 py-0.5 rounded-full">
-                        {building === 'B6' ? 'Girls Maskan' : 'Boys Maskan'}
-                      </span>
+                      <span className="ml-3 text-[10px] font-bold uppercase tracking-widest text-[#16304e] bg-[#e8c874] px-2.5 py-0.5 rounded-full">{building === 'B6' ? 'Girls Maskan' : 'Boys Maskan'}</span>
                     </h3>
 
                     <div className="space-y-6">
@@ -869,9 +967,7 @@ export default function Dashboard() {
                           <div key={flatNo} className="border-2 border-[#16304e]/70 rounded-xl overflow-hidden bg-white/85 shadow-md">
                             <div className="bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white px-4 py-3 flex justify-between items-center">
                               <h4 className="text-base font-bold tracking-wide">Flat {flatNo}</h4>
-                              <span className="text-[11px] font-bold bg-[#e8c874] text-[#16304e] px-3 py-1 rounded-full">
-                                {flatOccupied}/{flatBeds.length} Occupied
-                              </span>
+                              <span className="text-[11px] font-bold bg-[#e8c874] text-[#16304e] px-3 py-1 rounded-full">{flatOccupied}/{flatBeds.length} Occupied</span>
                             </div>
 
                             <div className="p-3 space-y-3">
@@ -892,21 +988,9 @@ export default function Dashboard() {
                                     <div className="flex justify-between items-center mb-2.5">
                                       <div className="flex items-center space-x-2">
                                         <span className="text-base font-extrabold text-[#16304e]">{roomNo}</span>
-                                        {isSingle && (
-                                          <span className="text-[9px] font-bold uppercase tracking-wider text-[#16304e] bg-[#e8c874] px-2 py-0.5 rounded">
-                                            Single
-                                          </span>
-                                        )}
+                                        {isSingle && <span className="text-[9px] font-bold uppercase tracking-wider text-[#16304e] bg-[#e8c874] px-2 py-0.5 rounded">Single</span>}
                                       </div>
-                                      <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
-                                        isFullRoom 
-                                          ? 'bg-red-100 text-red-700' 
-                                          : isEmptyRoom 
-                                            ? 'bg-emerald-100 text-emerald-700' 
-                                            : 'bg-amber-100 text-amber-700'
-                                      }`}>
-                                        {occupiedCount}/{roomBeds.length}
-                                      </span>
+                                      <span className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${isFullRoom ? 'bg-red-100 text-red-700' : isEmptyRoom ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{occupiedCount}/{roomBeds.length}</span>
                                     </div>
 
                                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -915,19 +999,9 @@ export default function Dashboard() {
                                         if (bed.status === 'occupied' && s) {
                                           const hAge = calculateHijriAge(s.date_of_birth);
                                           return (
-                                            <div
-                                              key={bed.id}
-                                              onClick={() => openProfileModal(bed)}
-                                              className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-gradient-to-br from-white to-blue-50/50 border-2 border-[#16304e]/30 shadow-sm cursor-pointer transition-all hover:shadow-lg hover:border-[#e8c874]"
-                                            >
+                                            <div key={bed.id} onClick={() => openProfileModal(bed)} className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-gradient-to-br from-white to-blue-50/50 border-2 border-[#16304e]/30 shadow-sm cursor-pointer transition-all hover:shadow-lg hover:border-[#e8c874]">
                                               <div className="flex items-center space-x-3 min-w-0 flex-1">
-                                                {s.photo_url ? (
-                                                  <img src={s.photo_url} alt={s.full_name} className="w-12 h-12 rounded-full object-cover ring-2 ring-[#e8c874] ring-offset-1 shrink-0" />
-                                                ) : (
-                                                  <div className="w-12 h-12 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] ring-offset-1 shrink-0">
-                                                    {s.full_name.charAt(0)}
-                                                  </div>
-                                                )}
+                                                {s.photo_url ? <img src={s.photo_url} alt={s.full_name} className="w-12 h-12 rounded-full object-cover ring-2 ring-[#e8c874] ring-offset-1 shrink-0" /> : <div className="w-12 h-12 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] ring-offset-1 shrink-0">{s.full_name.charAt(0)}</div>}
                                                 <div className="min-w-0 flex-1">
                                                   <p className="text-xs font-semibold text-[#16304e] break-words leading-snug">{s.full_name}</p>
                                                   <p className="text-[10px] text-slate-600 font-light mt-1">
@@ -936,21 +1010,14 @@ export default function Dashboard() {
                                                   </p>
                                                 </div>
                                               </div>
-                                              <span className="px-2 py-1 bg-[#16304e] text-[#e8c874] text-[10px] font-black rounded-md shrink-0">
-                                                {bed.bed_no}
-                                              </span>
+                                              <span className="px-2 py-1 bg-[#16304e] text-[#e8c874] text-[10px] font-black rounded-md shrink-0">{bed.bed_no}</span>
                                             </div>
                                           );
                                         } else {
                                           return (
-                                            <div
-                                              key={bed.id}
-                                              className="flex items-center justify-between p-2.5 rounded-xl bg-[#e8c874]/10 border-2 border-dashed border-[#e8c874] min-h-[64px]"
-                                            >
+                                            <div key={bed.id} className="flex items-center justify-between p-2.5 rounded-xl bg-[#e8c874]/10 border-2 border-dashed border-[#e8c874] min-h-[64px]">
                                               <span className="text-xs text-[#16304e] font-medium">Empty Space</span>
-                                              <span className="px-2.5 py-1 bg-white border-2 border-[#e8c874] text-[#16304e] text-[11px] font-bold rounded-md">
-                                                {bed.bed_no}
-                                              </span>
+                                              <span className="px-2.5 py-1 bg-white border-2 border-[#e8c874] text-[#16304e] text-[11px] font-bold rounded-md">{bed.bed_no}</span>
                                             </div>
                                           );
                                         }
@@ -977,10 +1044,7 @@ export default function Dashboard() {
                 return (
                   <div key={building} className="bg-white/70 backdrop-blur-md p-6 rounded-2xl shadow-md border-2 border-[#16304e]/60 mb-6">
                     <h3 className="text-2xl font-bold tracking-wide mb-6 text-[#16304e] border-b-2 border-[#e8c874] pb-3 flex items-center">
-                      {building} 
-                      <span className="ml-3 text-xs font-bold uppercase tracking-widest text-[#16304e] bg-[#e8c874] px-3 py-1 rounded-full">
-                        {building === 'B6' ? 'Girls Maskan' : 'Boys Maskan'}
-                      </span>
+                      {building} <span className="ml-3 text-xs font-bold uppercase tracking-widest text-[#16304e] bg-[#e8c874] px-3 py-1 rounded-full">{building === 'B6' ? 'Girls Maskan' : 'Boys Maskan'}</span>
                     </h3>
 
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -993,9 +1057,7 @@ export default function Dashboard() {
                           <div key={flatNo} className="border-2 border-[#16304e]/70 rounded-2xl overflow-hidden bg-white/85 shadow-md">
                             <div className="bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white px-5 py-3.5 flex justify-between items-center">
                               <h4 className="text-xl font-bold tracking-wide text-[#e8c874]">Flat {flatNo}</h4>
-                              <span className="text-xs font-bold text-[#16304e] bg-[#e8c874] px-3 py-1 rounded-full shadow-sm">
-                                {flatOccupied}/{flatBeds.length} Occupied
-                              </span>
+                              <span className="text-xs font-bold text-[#16304e] bg-[#e8c874] px-3 py-1 rounded-full shadow-sm">{flatOccupied}/{flatBeds.length} Occupied</span>
                             </div>
 
                             <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-4 items-stretch">
@@ -1013,33 +1075,12 @@ export default function Dashboard() {
                                 }));
 
                                 return (
-                                  <div 
-                                    key={roomNo} 
-                                    className={`p-3.5 rounded-xl border-2 flex flex-col shadow-sm ${
-                                      isLastOddRoom ? 'sm:col-span-2' : ''
-                                    } ${
-                                      isSingle ? 'border-[#e8c874] bg-amber-50/40' : 'border-[#16304e]/30 bg-white/80'
-                                    }`}
-                                  >
+                                  <div key={roomNo} className={`p-3.5 rounded-xl border-2 flex flex-col shadow-sm ${isLastOddRoom ? 'sm:col-span-2' : ''} ${isSingle ? 'border-[#e8c874] bg-amber-50/40' : 'border-[#16304e]/30 bg-white/80'}`}>
                                     <div className="flex justify-between items-center mb-3 pb-2 border-b border-[#16304e]/20">
-                                      <span className="text-base font-extrabold text-[#16304e] tracking-wide">
-                                        {roomNo}
-                                      </span>
+                                      <span className="text-base font-extrabold text-[#16304e] tracking-wide">{roomNo}</span>
                                       <div className="flex items-center space-x-2">
-                                        {isSingle && (
-                                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#16304e] bg-[#e8c874] px-2 py-0.5 rounded">
-                                            Single
-                                          </span>
-                                        )}
-                                        <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
-                                          isFullRoom 
-                                            ? 'bg-red-100 text-red-700' 
-                                            : isEmptyRoom 
-                                              ? 'bg-emerald-100 text-emerald-700' 
-                                              : 'bg-amber-100 text-amber-700'
-                                        }`}>
-                                          {occupiedCount}/{roomBeds.length}
-                                        </span>
+                                        {isSingle && <span className="text-[10px] font-bold uppercase tracking-wider text-[#16304e] bg-[#e8c874] px-2 py-0.5 rounded">Single</span>}
+                                        <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${isFullRoom ? 'bg-red-100 text-red-700' : isEmptyRoom ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>{occupiedCount}/{roomBeds.length}</span>
                                       </div>
                                     </div>
 
@@ -1049,44 +1090,25 @@ export default function Dashboard() {
                                         if (bed.status === 'occupied' && s) {
                                           const hAge = calculateHijriAge(s.date_of_birth);
                                           return (
-                                            <div 
-                                              key={bed.id}
-                                              onClick={() => openProfileModal(bed)}
-                                              className="flex items-center justify-between gap-3 p-3 rounded-xl bg-gradient-to-br from-white to-blue-50/50 border-2 border-[#16304e]/30 shadow-sm cursor-pointer transition-all hover:shadow-lg hover:border-[#e8c874] min-h-[76px]"
-                                            >
+                                            <div key={bed.id} onClick={() => openProfileModal(bed)} className="flex items-center justify-between gap-3 p-3 rounded-xl bg-gradient-to-br from-white to-blue-50/50 border-2 border-[#16304e]/30 shadow-sm cursor-pointer transition-all hover:shadow-lg hover:border-[#e8c874] min-h-[76px]">
                                               <div className="flex items-center space-x-3 min-w-0 flex-1">
-                                                {s.photo_url ? (
-                                                  <img src={s.photo_url} alt={s.full_name} className="w-12 h-12 rounded-full object-cover ring-2 ring-[#e8c874] ring-offset-1 shrink-0" />
-                                                ) : (
-                                                  <div className="w-12 h-12 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] ring-offset-1 shrink-0">
-                                                    {s.full_name.charAt(0)}
-                                                  </div>
-                                                )}
+                                                {s.photo_url ? <img src={s.photo_url} alt={s.full_name} className="w-12 h-12 rounded-full object-cover ring-2 ring-[#e8c874] ring-offset-1 shrink-0" /> : <div className="w-12 h-12 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] ring-offset-1 shrink-0">{s.full_name.charAt(0)}</div>}
                                                 <div className="min-w-0 flex-1">
-                                                  <p className="text-xs font-semibold text-[#16304e] whitespace-normal break-words leading-snug">
-                                                    {s.full_name}
-                                                  </p>
+                                                  <p className="text-xs font-semibold text-[#16304e] whitespace-normal break-words leading-snug">{s.full_name}</p>
                                                   <p className="text-[11px] text-slate-600 font-light mt-1">
                                                     Laundry: <span className="font-bold text-[#16304e]">#{s.laundry_no}</span>
                                                     {hAge && <span className="ml-1.5 text-emerald-700 font-bold">• {hAge.text} (Hijri)</span>}
                                                   </p>
                                                 </div>
                                               </div>
-                                              <span className="px-2.5 py-1 bg-[#16304e] text-[#e8c874] text-[10px] font-black rounded-md shrink-0">
-                                                Bed {bed.bed_no}
-                                              </span>
+                                              <span className="px-2.5 py-1 bg-[#16304e] text-[#e8c874] text-[10px] font-black rounded-md shrink-0">Bed {bed.bed_no}</span>
                                             </div>
                                           );
                                         } else {
                                           return (
-                                            <div 
-                                              key={bed.id}
-                                              className="flex items-center justify-between p-3 rounded-xl bg-[#e8c874]/10 border-2 border-dashed border-[#e8c874] min-h-[76px]"
-                                            >
+                                            <div key={bed.id} className="flex items-center justify-between p-3 rounded-xl bg-[#e8c874]/10 border-2 border-dashed border-[#e8c874] min-h-[76px]">
                                               <span className="text-xs text-[#16304e] font-medium">Empty Space</span>
-                                              <span className="px-2.5 py-1 bg-white border-2 border-[#e8c874] text-[#16304e] text-[11px] font-bold rounded-md">
-                                                Bed {bed.bed_no}
-                                              </span>
+                                              <span className="px-2.5 py-1 bg-white border-2 border-[#e8c874] text-[#16304e] text-[11px] font-bold rounded-md">Bed {bed.bed_no}</span>
                                             </div>
                                           );
                                         }
@@ -1112,53 +1134,28 @@ export default function Dashboard() {
                 <div className="flex items-center gap-3">
                   <h2 className="text-lg font-bold tracking-wide text-[#e8c874]">
                     Active Students
-                    <span className="text-xs font-bold bg-[#e8c874] text-[#16304e] px-2.5 py-1 rounded-full ml-2">
-                      {filteredStudents.length}
-                    </span>
+                    <span className="text-xs font-bold bg-[#e8c874] text-[#16304e] px-2.5 py-1 rounded-full ml-2">{filteredStudents.length}</span>
                   </h2>
                 </div>
                 
                 <div className="flex flex-wrap items-center gap-3 w-full md:w-auto justify-end">
                   <div className="flex bg-[#0f243a]/70 p-1 rounded-lg">
                     {(['ALL', 'B5', 'C2', 'B6'] as const).map(b => (
-                      <button
-                        key={b}
-                        onClick={() => setStudentBuildingFilter(b)}
-                        className={`px-3 py-1 rounded-md text-xs font-semibold transition ${
-                          studentBuildingFilter === b
-                            ? 'bg-[#e8c874] text-[#16304e] shadow-sm'
-                            : 'text-blue-100 hover:text-white'
-                        }`}
-                      >
+                      <button key={b} onClick={() => setStudentBuildingFilter(b)} className={`px-3 py-1 rounded-md text-xs font-semibold transition ${studentBuildingFilter === b ? 'bg-[#e8c874] text-[#16304e] shadow-sm' : 'text-blue-100 hover:text-white'}`}>
                         {b === 'ALL' ? 'All' : b === 'B6' ? 'B6 (Girls)' : `${b} (Boys)`}
                       </button>
                     ))}
                   </div>
-
-                  <input
-                    type="text"
-                    placeholder="Search Name, ITS, or Laundry No..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="border border-blue-200/50 rounded-lg px-4 py-2 text-sm font-light w-full md:w-64 focus:ring-2 focus:ring-[#e8c874] focus:outline-none bg-white text-[#16304e]"
-                  />
+                  <input type="text" placeholder="Search Name, ITS, or Laundry No..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="border border-blue-200/50 rounded-lg px-4 py-2 text-sm font-light w-full md:w-64 focus:ring-2 focus:ring-[#e8c874] focus:outline-none bg-white text-[#16304e]" />
                 </div>
               </div>
 
               <div className="px-5 py-3 border-b border-[#16304e]/20 bg-blue-50/50 flex justify-between items-center flex-wrap gap-2">
-                <span className="text-xs text-slate-600 font-medium">
-                  Exporting <span className="font-bold text-[#16304e]">{filteredStudents.length}</span> students ({studentBuildingFilter === 'ALL' ? 'All Buildings' : studentBuildingFilter})
-                </span>
+                <span className="text-xs text-slate-600 font-medium">Exporting <span className="font-bold text-[#16304e]">{filteredStudents.length}</span> students ({studentBuildingFilter === 'ALL' ? 'All Buildings' : studentBuildingFilter})</span>
                 <div className="flex gap-2">
-                  <button onClick={handleExportCSV} className="px-3 py-1.5 bg-white text-[#16304e] border-2 border-[#16304e]/30 rounded-lg text-xs font-semibold hover:bg-blue-50 transition">
-                    ⬇ Export CSV
-                  </button>
-                  <button onClick={handleExportExcel} className="px-3 py-1.5 bg-white text-[#16304e] border-2 border-[#16304e]/30 rounded-lg text-xs font-semibold hover:bg-blue-50 transition">
-                    ⬇ Export Excel
-                  </button>
-                  <button onClick={handleExportPDF} className="px-3 py-1.5 bg-white text-[#16304e] border-2 border-[#16304e]/30 rounded-lg text-xs font-semibold hover:bg-blue-50 transition">
-                    ⬇ Export PDF
-                  </button>
+                  <button onClick={handleExportCSV} className="px-3 py-1.5 bg-white text-[#16304e] border-2 border-[#16304e]/30 rounded-lg text-xs font-semibold hover:bg-blue-50 transition">⬇ Export CSV</button>
+                  <button onClick={handleExportExcel} className="px-3 py-1.5 bg-white text-[#16304e] border-2 border-[#16304e]/30 rounded-lg text-xs font-semibold hover:bg-blue-50 transition">⬇ Export Excel</button>
+                  <button onClick={handleExportPDF} className="px-3 py-1.5 bg-white text-[#16304e] border-2 border-[#16304e]/30 rounded-lg text-xs font-semibold hover:bg-blue-50 transition">⬇ Export PDF</button>
                 </div>
               </div>
 
@@ -1166,12 +1163,14 @@ export default function Dashboard() {
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-[#16304e]/5 text-[#16304e] text-[10px] uppercase tracking-widest border-b border-[#16304e]/20">
-                      <th className="p-4 font-bold">Student</th>
-                      <th className="p-4 font-bold">ITS No</th>
-                      <th className="p-4 font-bold">Laundry No</th>
-                      <th className="p-4 font-bold">DOB / Age (Hijri & Greg)</th>
-                      <th className="p-4 font-bold">Room / Bed</th>
-                      <th className="p-4 font-bold">Phone</th>
+                      <th className="p-3 font-bold">Student</th>
+                      <th className="p-3 font-bold">ITS No</th>
+                      <th className="p-3 font-bold">Laundry</th>
+                      <th className="p-3 font-bold">Email</th>
+                      <th className="p-3 font-bold">WhatsApp</th>
+                      <th className="p-3 font-bold">DOB / Age</th>
+                      <th className="p-3 font-bold">Room / Bed</th>
+                      <th className="p-3 font-bold">Phone</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200/70">
@@ -1180,37 +1179,33 @@ export default function Dashboard() {
                       const gAge = calculateAge(s.date_of_birth);
                       return (
                         <tr key={s.id} className="hover:bg-blue-50/50 transition">
-                          <td className="p-4 flex items-center space-x-3">
-                            {s.photo_url ? <img src={s.photo_url} alt={s.full_name} className="w-12 h-12 rounded-full object-cover ring-2 ring-[#e8c874] shadow-sm" /> : <div className="w-12 h-12 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-base ring-2 ring-[#e8c874] shadow-sm">{s.full_name.charAt(0)}</div>}
-                            <span className="font-semibold text-[#16304e] text-sm tracking-wide">{s.full_name}</span>
+                          <td className="p-3 flex items-center space-x-2">
+                            {s.photo_url ? <img src={s.photo_url} alt={s.full_name} className="w-10 h-10 rounded-full object-cover ring-2 ring-[#e8c874] shadow-sm shrink-0" /> : <div className="w-10 h-10 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-sm ring-2 ring-[#e8c874] shadow-sm shrink-0">{s.full_name.charAt(0)}</div>}
+                            <span className="font-semibold text-[#16304e] text-xs tracking-wide">{s.full_name}</span>
                           </td>
-                          <td className="p-4 text-slate-600 font-medium text-sm">{s.its_no}</td>
-                          <td className="p-4"><span className="bg-[#e8c874]/40 text-[#16304e] px-2.5 py-1 rounded-md font-bold text-xs border border-[#e8c874]">#{s.laundry_no}</span></td>
-                          <td className="p-4 text-slate-600 font-light text-sm">
+                          <td className="p-3 text-slate-600 font-medium text-xs">{s.its_no}</td>
+                          <td className="p-3"><span className="bg-[#e8c874]/40 text-[#16304e] px-2 py-1 rounded-md font-bold text-xs border border-[#e8c874]">#{s.laundry_no}</span></td>
+                          <td className="p-3 text-slate-600 text-xs">
+                            {s.email ? <a href={`mailto:${s.email}`} className="text-blue-700 hover:underline">{s.email}</a> : <span className="text-slate-300">-</span>}
+                          </td>
+                          <td className="p-3 text-slate-600 text-xs">
+                            {s.whatsapp ? <a href={`https://wa.me/${formatWhatsAppNumber(s.whatsapp)}`} target="_blank" rel="noopener noreferrer" className="text-emerald-700 hover:underline">{s.whatsapp}</a> : <span className="text-slate-300">-</span>}
+                          </td>
+                          <td className="p-3 text-slate-600 text-xs">
                             {s.date_of_birth ? (
                               <>
-                                <div className="text-emerald-800">
-                                  <span className="font-medium font-hijri-ltr">🌙 {formatHijriDate(s.date_of_birth)}</span>
-                                  {hAge && <span className="ml-1.5 text-[11px] font-bold text-emerald-700">({hAge.text})</span>}
-                                </div>
-                                <div className="text-slate-500 text-[11px] mt-0.5">
-                                  📅 {formatGregorianDate(s.date_of_birth)}
-                                  {gAge && <span className="ml-1.5 font-medium">({gAge.text})</span>}
-                                </div>
+                                <div className="text-emerald-800 font-medium font-hijri-ltr">🌙 {formatHijriDate(s.date_of_birth)} {hAge && <span className="text-[10px]">({hAge.text})</span>}</div>
+                                <div className="text-slate-500 text-[10px] mt-0.5">📅 {formatGregorianDate(s.date_of_birth)} {gAge && <span>({gAge.text})</span>}</div>
                               </>
                             ) : <span className="text-slate-300">-</span>}
                           </td>
-                          <td className="p-4 text-slate-600 font-medium text-sm">{s.room_no} <span className="text-slate-400">•</span> Bed {s.bed_no}</td>
-                          <td className="p-4 text-slate-600 font-light text-sm">{s.phone || '-'}</td>
+                          <td className="p-3 text-slate-600 font-medium text-xs">{s.room_no} <span className="text-slate-400">•</span> {s.bed_no}</td>
+                          <td className="p-3 text-slate-600 text-xs">{s.phone || '-'}</td>
                         </tr>
                       );
                     })}
                     {filteredStudents.length === 0 && (
-                      <tr>
-                        <td colSpan={6} className="p-10 text-center text-slate-400 font-light">
-                          No students found matching your filter/search.
-                        </td>
-                      </tr>
+                      <tr><td colSpan={8} className="p-10 text-center text-slate-400 font-light">No students found matching your filter/search.</td></tr>
                     )}
                   </tbody>
                 </table>
@@ -1226,20 +1221,8 @@ export default function Dashboard() {
                   <h2 className="text-lg font-bold tracking-wide text-[#e8c874] mb-1">🔍 Recall by ITS No</h2>
                   <p className="text-xs text-blue-200 mb-4">Enter ITS number of a suspended or left student — their full record will be loaded and ready to resume.</p>
                   <div className="flex gap-2 flex-wrap">
-                    <input
-                      type="text"
-                      placeholder="Enter ITS No or name..."
-                      value={recallSearch}
-                      onChange={(e) => setRecallSearch(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && handleRecallSearch()}
-                      className="flex-1 min-w-[240px] border-2 border-[#e8c874] rounded-lg px-4 py-2.5 text-sm text-[#16304e] bg-white focus:outline-none"
-                    />
-                    <button
-                      onClick={handleRecallSearch}
-                      className="bg-[#e8c874] text-[#16304e] px-5 py-2.5 rounded-lg text-sm font-bold shadow hover:bg-yellow-200 transition"
-                    >
-                      Search & Load
-                    </button>
+                    <input type="text" placeholder="Enter ITS No or name..." value={recallSearch} onChange={(e) => setRecallSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && handleRecallSearch()} className="flex-1 min-w-[240px] border-2 border-[#e8c874] rounded-lg px-4 py-2.5 text-sm text-[#16304e] bg-white focus:outline-none" />
+                    <button onClick={handleRecallSearch} className="bg-[#e8c874] text-[#16304e] px-5 py-2.5 rounded-lg text-sm font-bold shadow hover:bg-yellow-200 transition">Search & Load</button>
                   </div>
                 </div>
               </div>
@@ -1252,13 +1235,7 @@ export default function Dashboard() {
                   </div>
                   <div className="p-5 grid grid-cols-1 md:grid-cols-3 gap-4">
                     <div className="flex flex-col items-center">
-                      {recallStudent.photo_url ? (
-                        <img src={recallStudent.photo_url} alt={recallStudent.full_name} className="w-28 h-28 rounded-full object-cover border-4 border-[#e8c874] shadow-lg" />
-                      ) : (
-                        <div className="w-28 h-28 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-5xl border-4 border-[#e8c874] shadow-lg">
-                          {recallStudent.full_name.charAt(0)}
-                        </div>
-                      )}
+                      {recallStudent.photo_url ? <img src={recallStudent.photo_url} alt={recallStudent.full_name} className="w-28 h-28 rounded-full object-cover border-4 border-[#e8c874] shadow-lg" /> : <div className="w-28 h-28 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-5xl border-4 border-[#e8c874] shadow-lg">{recallStudent.full_name.charAt(0)}</div>}
                     </div>
                     <div className="md:col-span-2 space-y-2">
                       <h2 className="text-xl font-bold text-[#16304e]">{recallStudent.full_name}</h2>
@@ -1270,35 +1247,25 @@ export default function Dashboard() {
                         <div><span className="text-slate-500">Previous Room:</span> <span className="font-bold">{recallStudent.room_no}</span></div>
                         <div><span className="text-slate-500">Previous Bed:</span> <span className="font-bold">{recallStudent.bed_no}</span></div>
                         <div><span className="text-slate-500">Phone:</span> <span className="font-bold">{recallStudent.phone || 'N/A'}</span></div>
-                        <div><span className="text-slate-500">Parent:</span> <span className="font-bold">{recallStudent.parent_name || 'N/A'}</span></div>
+                        <div><span className="text-slate-500">Email:</span> <span className="font-bold">{recallStudent.email || 'N/A'}</span></div>
                       </div>
                     </div>
                   </div>
                   <div className="p-5 border-t border-slate-200 bg-blue-50/40">
                     <label className="block text-sm font-semibold text-[#16304e] mb-2">Allot New Bed for {recallStudent.full_name}</label>
                     <div className="flex gap-2 flex-wrap">
-                      <select
-                        value={recallBedId}
-                        onChange={(e) => setRecallBedId(e.target.value)}
-                        className="flex-1 min-w-[240px] border-2 border-[#16304e]/30 rounded-lg px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-[#e8c874] focus:outline-none"
-                      >
+                      <select value={recallBedId} onChange={(e) => setRecallBedId(e.target.value)} className="flex-1 min-w-[240px] border-2 border-[#16304e]/30 rounded-lg px-3 py-2.5 text-sm bg-white focus:ring-2 focus:ring-[#e8c874] focus:outline-none">
                         <option value="">-- Select an empty bed --</option>
-                        {emptyBedsList
-                          .filter(bed => {
-                            const studentGender = getGenderFromBuilding(recallStudent.building);
-                            if (!studentGender) return true;
-                            const bedGender = getGenderFromBuilding(bed.building);
-                            return bedGender === studentGender;
-                          })
-                          .map(bed => (
-                            <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
-                          ))}
+                        {emptyBedsList.filter(bed => {
+                          const studentGender = getGenderFromBuilding(recallStudent.building);
+                          if (!studentGender) return true;
+                          const bedGender = getGenderFromBuilding(bed.building);
+                          return bedGender === studentGender;
+                        }).map(bed => (
+                          <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
+                        ))}
                       </select>
-                      <button
-                        onClick={handleRecallResume}
-                        disabled={!recallBedId || isSubmitting}
-                        className="bg-emerald-600 text-white px-6 py-2.5 rounded-lg text-sm font-bold shadow hover:bg-emerald-700 disabled:opacity-50 transition"
-                      >
+                      <button onClick={handleRecallResume} disabled={!recallBedId || isSubmitting} className="bg-emerald-600 text-white px-6 py-2.5 rounded-lg text-sm font-bold shadow hover:bg-emerald-700 disabled:opacity-50 transition">
                         {isSubmitting ? 'Resuming...' : '✅ Resume Student'}
                       </button>
                     </div>
@@ -1311,12 +1278,7 @@ export default function Dashboard() {
 
               <div className="bg-white/80 backdrop-blur-md rounded-2xl shadow-md border-2 border-[#16304e]/60 overflow-hidden">
                 <div className="p-5 border-b border-[#16304e]/30 bg-gradient-to-r from-[#16304e] to-[#1e3a5f] text-white">
-                  <h2 className="text-lg font-bold tracking-wide text-[#e8c874]">
-                    Student History
-                    <span className="text-xs font-bold bg-[#e8c874] text-[#16304e] px-2.5 py-1 rounded-full ml-2">
-                      {inactiveStudents.length}
-                    </span>
-                  </h2>
+                  <h2 className="text-lg font-bold tracking-wide text-[#e8c874]">Student History <span className="text-xs font-bold bg-[#e8c874] text-[#16304e] px-2.5 py-1 rounded-full ml-2">{inactiveStudents.length}</span></h2>
                   <p className="text-xs text-blue-200 mt-1">All suspended and left students. Laundry numbers stay reserved forever.</p>
                 </div>
 
@@ -1342,31 +1304,16 @@ export default function Dashboard() {
                           </td>
                           <td className="p-4 text-slate-500 font-medium text-sm">{s.its_no}</td>
                           <td className="p-4"><span className="bg-slate-200 text-slate-700 px-2 py-1 rounded-md font-bold text-xs">#{s.laundry_no}</span></td>
-                          <td className="p-4">
-                            <span className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase ${
-                              s.status === 'suspended' ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-700'
-                            }`}>
-                              {s.status}
-                            </span>
-                          </td>
+                          <td className="p-4"><span className={`px-2 py-1 rounded-md text-[10px] font-bold uppercase ${s.status === 'suspended' ? 'bg-amber-100 text-amber-700' : 'bg-slate-200 text-slate-700'}`}>{s.status}</span></td>
                           <td className="p-4 text-slate-500 text-xs">{s.room_no} • Bed {s.bed_no}</td>
                           <td className="p-4 text-slate-500 text-xs">{s.leave_date ? formatGregorianDate(s.leave_date) : '-'}</td>
                           <td className="p-4">
-                            <button
-                              onClick={() => { setRecallSearch(s.its_no); setRecallStudent(s); setRecallBedId(''); }}
-                              className="text-xs text-emerald-700 hover:text-emerald-900 font-bold underline"
-                            >
-                              Resume
-                            </button>
+                            <button onClick={() => { setRecallSearch(s.its_no); setRecallStudent(s); setRecallBedId(''); }} className="text-xs text-emerald-700 hover:text-emerald-900 font-bold underline">Resume</button>
                           </td>
                         </tr>
                       ))}
                       {inactiveStudents.length === 0 && (
-                        <tr>
-                          <td colSpan={7} className="p-10 text-center text-slate-400 font-light">
-                            No suspended or left students yet.
-                          </td>
-                        </tr>
+                        <tr><td colSpan={7} className="p-10 text-center text-slate-400 font-light">No suspended or left students yet.</td></tr>
                       )}
                     </tbody>
                   </table>
@@ -1432,13 +1379,7 @@ export default function Dashboard() {
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="flex justify-center mb-4">
                   <div className="w-28 h-28 rounded-full border-2 border-dashed border-[#e8c874] flex items-center justify-center bg-amber-50/50 relative overflow-hidden">
-                    {photoPreviewUrl ? (
-                      <img src={photoPreviewUrl} className="w-full h-full object-cover" />
-                    ) : existingPhotoUrl ? (
-                      <img src={existingPhotoUrl} className="w-full h-full object-cover" />
-                    ) : (
-                      <span className="text-[10px] text-[#16304e] font-medium text-center px-2">Upload Photo</span>
-                    )}
+                    {photoPreviewUrl ? <img src={photoPreviewUrl} className="w-full h-full object-cover" /> : existingPhotoUrl ? <img src={existingPhotoUrl} className="w-full h-full object-cover" /> : <span className="text-[10px] text-[#16304e] font-medium text-center px-2">Upload Photo</span>}
                     <input type="file" accept="image/*" onChange={(e) => handlePhotoSelect(e)} className="absolute inset-0 opacity-0 cursor-pointer" />
                   </div>
                 </div>
@@ -1454,21 +1395,22 @@ export default function Dashboard() {
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Email</label>
+                    <input type="email" value={formData.email} onChange={e => setFormData({...formData, email: e.target.value})} placeholder="student@example.com" className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">WhatsApp</label>
+                    <input type="tel" value={formData.whatsapp} onChange={e => setFormData({...formData, whatsapp: e.target.value})} placeholder="+91 98765 43210" className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
                     <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Date of Birth (Gregorian)</label>
-                    <input
-                      type="date"
-                      value={formData.date_of_birth}
-                      onChange={e => setFormData({...formData, date_of_birth: e.target.value})}
-                      className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
-                    />
+                    <input type="date" value={formData.date_of_birth} onChange={e => setFormData({...formData, date_of_birth: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                     {formData.date_of_birth && (
                       <div className="text-[11px] mt-1 space-y-0.5">
-                        <p className="text-emerald-700 font-bold font-hijri-ltr">
-                          🌙 Hijri: {formatHijriDate(formData.date_of_birth)} • {calculateHijriAge(formData.date_of_birth)?.text}
-                        </p>
-                        <p className="text-slate-600 font-medium">
-                          📅 Gregorian: {formatGregorianDate(formData.date_of_birth)} • {calculateAge(formData.date_of_birth)?.text}
-                        </p>
+                        <p className="text-emerald-700 font-bold font-hijri-ltr">🌙 Hijri: {formatHijriDate(formData.date_of_birth)} • {calculateHijriAge(formData.date_of_birth)?.text}</p>
+                        <p className="text-slate-600 font-medium">📅 Gregorian: {formatGregorianDate(formData.date_of_birth)} • {calculateAge(formData.date_of_birth)?.text}</p>
                       </div>
                     )}
                   </div>
@@ -1496,9 +1438,7 @@ export default function Dashboard() {
                     <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Allot Bed</label>
                     <select required value={formData.selected_bed} onChange={e => setFormData({...formData, selected_bed: e.target.value})} className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none bg-white">
                       <option value="">-- Select an empty bed --</option>
-                      {emptyBedsList.map(bed => (
-                        <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
-                      ))}
+                      {emptyBedsList.map(bed => <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>)}
                     </select>
                   </div>
                 )}
@@ -1521,51 +1461,17 @@ export default function Dashboard() {
                 <h3 className="text-base font-bold text-[#16304e]">{cropTargetStudent ? `Photo for ${cropTargetStudent.full_name}` : 'Adjust Photo'}</h3>
                 <button onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); setCropTargetStudent(null); setCroppedAreaPixels(null); }} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
               </div>
-
               <div className="relative w-full h-72 bg-slate-900">
-                <Cropper
-                  image={rawImageUrl}
-                  crop={crop}
-                  zoom={zoom}
-                  aspect={1}
-                  cropShape="round"
-                  showGrid={false}
-                  onCropChange={setCrop}
-                  onZoomChange={setZoom}
-                  onCropComplete={onCropComplete}
-                />
+                <Cropper image={rawImageUrl} crop={crop} zoom={zoom} aspect={1} cropShape="round" showGrid={false} onCropChange={setCrop} onZoomChange={setZoom} onCropComplete={onCropComplete} />
               </div>
-
               <div className="p-4 space-y-4">
                 <div>
-                  <label className="text-xs font-semibold text-[#16304e] uppercase tracking-wider mb-2 block">
-                    Zoom — drag the image to reposition
-                  </label>
-                  <input
-                    type="range"
-                    min={1}
-                    max={3}
-                    step={0.01}
-                    value={zoom}
-                    onChange={(e) => setZoom(parseFloat(e.target.value))}
-                    className="w-full accent-[#16304e]"
-                  />
+                  <label className="text-xs font-semibold text-[#16304e] uppercase tracking-wider mb-2 block">Zoom — drag the image to reposition</label>
+                  <input type="range" min={1} max={3} step={0.01} value={zoom} onChange={(e) => setZoom(parseFloat(e.target.value))} className="w-full accent-[#16304e]" />
                 </div>
-
                 <div className="flex justify-end space-x-2 pt-2">
-                  <button
-                    onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); setCropTargetStudent(null); setCroppedAreaPixels(null); }}
-                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={applyCrop}
-                    disabled={!croppedAreaPixels}
-                    className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 shadow"
-                  >
-                    Apply
-                  </button>
+                  <button onClick={() => { setIsCropModalOpen(false); URL.revokeObjectURL(rawImageUrl); setRawImageUrl(''); setCropTargetStudent(null); setCroppedAreaPixels(null); }} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50">Cancel</button>
+                  <button onClick={applyCrop} disabled={!croppedAreaPixels} className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 shadow">Apply</button>
                 </div>
               </div>
             </div>
@@ -1589,71 +1495,35 @@ export default function Dashboard() {
 
               <div className="p-3 border-b border-slate-200 bg-blue-50/40 flex flex-col sm:flex-row gap-2 items-center">
                 <div className="flex bg-white p-1 rounded-lg border border-[#16304e]/20 flex-shrink-0">
-                  <button
-                    onClick={() => setBulkFilter('missing')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
-                      bulkFilter === 'missing' ? 'bg-[#16304e] text-[#e8c874]' : 'text-[#16304e] hover:bg-blue-50'
-                    }`}
-                  >
+                  <button onClick={() => setBulkFilter('missing')} className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${bulkFilter === 'missing' ? 'bg-[#16304e] text-[#e8c874]' : 'text-[#16304e] hover:bg-blue-50'}`}>
                     Missing Photos ({students.filter(s => !s.photo_url).length})
                   </button>
-                  <button
-                    onClick={() => setBulkFilter('all')}
-                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${
-                      bulkFilter === 'all' ? 'bg-[#16304e] text-[#e8c874]' : 'text-[#16304e] hover:bg-blue-50'
-                    }`}
-                  >
+                  <button onClick={() => setBulkFilter('all')} className={`px-3 py-1.5 rounded-md text-xs font-bold transition ${bulkFilter === 'all' ? 'bg-[#16304e] text-[#e8c874]' : 'text-[#16304e] hover:bg-blue-50'}`}>
                     All Students ({students.length})
                   </button>
                 </div>
-                <input
-                  type="text"
-                  placeholder="Search name or ITS..."
-                  value={bulkSearch}
-                  onChange={(e) => setBulkSearch(e.target.value)}
-                  className="flex-1 w-full border border-[#16304e]/20 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#e8c874] focus:outline-none bg-white text-[#16304e]"
-                />
+                <input type="text" placeholder="Search name or ITS..." value={bulkSearch} onChange={(e) => setBulkSearch(e.target.value)} className="flex-1 w-full border border-[#16304e]/20 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-[#e8c874] focus:outline-none bg-white text-[#16304e]" />
               </div>
 
               <div className="flex-1 overflow-y-auto p-3 bg-slate-50">
                 {bulkStudents.length === 0 ? (
                   <div className="text-center py-20 text-slate-400">
                     <p className="text-4xl mb-2">✅</p>
-                    <p className="font-semibold text-slate-500">
-                      {bulkFilter === 'missing' ? 'All students have photos!' : 'No students found'}
-                    </p>
+                    <p className="font-semibold text-slate-500">{bulkFilter === 'missing' ? 'All students have photos!' : 'No students found'}</p>
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {bulkStudents.map(student => (
                       <div key={student.id} className={`flex items-center space-x-3 p-3 rounded-xl border-2 ${student.photo_url ? 'border-emerald-200 bg-emerald-50/40' : 'border-[#e8c874]/60 bg-white'}`}>
-                        {student.photo_url ? (
-                          <img src={student.photo_url} alt={student.full_name} className="w-14 h-14 rounded-full object-cover ring-2 ring-emerald-400 shrink-0" />
-                        ) : (
-                          <div className="w-14 h-14 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-lg ring-2 ring-[#e8c874] shrink-0">
-                            {student.full_name.charAt(0)}
-                          </div>
-                        )}
+                        {student.photo_url ? <img src={student.photo_url} alt={student.full_name} className="w-14 h-14 rounded-full object-cover ring-2 ring-emerald-400 shrink-0" /> : <div className="w-14 h-14 rounded-full bg-[#16304e] text-[#e8c874] flex items-center justify-center font-bold text-lg ring-2 ring-[#e8c874] shrink-0">{student.full_name.charAt(0)}</div>}
                         <div className="min-w-0 flex-1">
                           <p className="text-xs font-bold text-[#16304e] truncate">{student.full_name}</p>
                           <p className="text-[10px] text-slate-500 font-medium">{student.room_no} • Bed {student.bed_no}</p>
                           <p className="text-[10px] text-slate-400">ITS: {student.its_no}</p>
                         </div>
-                        <label className={`px-3 py-2 rounded-lg text-[11px] font-bold cursor-pointer transition shrink-0 ${
-                          uploadingId === student.id 
-                            ? 'bg-slate-200 text-slate-500 cursor-wait'
-                            : student.photo_url
-                              ? 'bg-blue-50 text-[#16304e] border-2 border-[#16304e]/30 hover:bg-blue-100'
-                              : 'bg-[#e8c874] text-[#16304e] hover:bg-yellow-200 shadow-sm'
-                        }`}>
+                        <label className={`px-3 py-2 rounded-lg text-[11px] font-bold cursor-pointer transition shrink-0 ${uploadingId === student.id ? 'bg-slate-200 text-slate-500 cursor-wait' : student.photo_url ? 'bg-blue-50 text-[#16304e] border-2 border-[#16304e]/30 hover:bg-blue-100' : 'bg-[#e8c874] text-[#16304e] hover:bg-yellow-200 shadow-sm'}`}>
                           {uploadingId === student.id ? 'Uploading...' : student.photo_url ? 'Replace' : 'Upload'}
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            disabled={uploadingId !== null}
-                            onChange={(e) => handlePhotoSelect(e, student)}
-                          />
+                          <input type="file" accept="image/*" className="hidden" disabled={uploadingId !== null} onChange={(e) => handlePhotoSelect(e, student)} />
                         </label>
                       </div>
                     ))}
@@ -1662,12 +1532,8 @@ export default function Dashboard() {
               </div>
 
               <div className="p-3 border-t border-slate-200 bg-white flex justify-between items-center">
-                <p className="text-[11px] text-slate-500">
-                  {students.filter(s => !s.photo_url).length} students still need photos
-                </p>
-                <button onClick={() => setIsBulkPhotoOpen(false)} className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] shadow">
-                  Done
-                </button>
+                <p className="text-[11px] text-slate-500">{students.filter(s => !s.photo_url).length} students still need photos</p>
+                <button onClick={() => setIsBulkPhotoOpen(false)} className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] shadow">Done</button>
               </div>
             </div>
           </div>
@@ -1701,7 +1567,32 @@ export default function Dashboard() {
                     <span className="text-[#16304e] font-bold text-right">📅 {formatGregorianDate(profileStudent.date_of_birth)}</span>
                   </div>
                   <div className="flex justify-between text-xs font-medium"><span className="text-slate-500">Phone</span><span className="text-[#16304e] font-bold">{profileStudent.phone || 'N/A'}</span></div>
+                  <div className="flex justify-between text-xs font-medium items-start">
+                    <span className="text-slate-500">Email</span>
+                    <span className="text-[#16304e] font-bold text-right break-all">{profileStudent.email || 'N/A'}</span>
+                  </div>
+                  <div className="flex justify-between text-xs font-medium items-start">
+                    <span className="text-slate-500">WhatsApp</span>
+                    <span className="text-emerald-700 font-bold text-right">{profileStudent.whatsapp || 'N/A'}</span>
+                  </div>
                 </div>
+
+                {/* Contact buttons */}
+                {(profileStudent.whatsapp || profileStudent.email) && (
+                  <div className="grid grid-cols-2 gap-2 mb-3">
+                    {profileStudent.whatsapp && (
+                      <button onClick={() => shareViaWhatsApp(profileStudent)} className="w-full py-2 bg-emerald-50 text-emerald-700 font-semibold text-xs rounded-lg border-2 border-emerald-200 hover:bg-emerald-100 transition">
+                        💬 WhatsApp
+                      </button>
+                    )}
+                    {profileStudent.email && (
+                      <button onClick={() => shareViaEmail(profileStudent)} className="w-full py-2 bg-blue-50 text-blue-700 font-semibold text-xs rounded-lg border-2 border-blue-200 hover:bg-blue-100 transition">
+                        ✉️ Email
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 <div className="flex flex-col space-y-2">
                   {canEdit && (
                     <button onClick={() => openEditModal(profileStudent)} className="w-full py-2.5 bg-blue-50 text-[#16304e] font-semibold text-sm tracking-wide rounded-lg border-2 border-[#16304e]/30 hover:bg-blue-100 transition">Edit Profile</button>
@@ -1738,22 +1629,16 @@ export default function Dashboard() {
                 <p className="text-xs text-slate-600 mt-1">From: <span className="font-bold">{transferStudent.room_no} • Bed {transferStudent.bed_no}</span></p>
               </div>
               <label className="block text-sm font-semibold text-[#16304e] mb-2">Select New Empty Bed</label>
-              <select
-                value={transferNewBedId}
-                onChange={(e) => setTransferNewBedId(e.target.value)}
-                className="w-full border-2 border-[#16304e]/30 rounded-lg px-3 py-2.5 text-sm mb-4 focus:ring-2 focus:ring-amber-400 focus:outline-none"
-              >
+              <select value={transferNewBedId} onChange={(e) => setTransferNewBedId(e.target.value)} className="w-full border-2 border-[#16304e]/30 rounded-lg px-3 py-2.5 text-sm mb-4 focus:ring-2 focus:ring-amber-400 focus:outline-none">
                 <option value="">-- Select an empty bed --</option>
-                {emptyBedsList
-                  .filter(bed => {
-                    const studentGender = getGenderFromBuilding(transferStudent.building);
-                    if (!studentGender) return true;
-                    const bedGender = getGenderFromBuilding(bed.building);
-                    return bedGender === studentGender;
-                  })
-                  .map(bed => (
-                    <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
-                  ))}
+                {emptyBedsList.filter(bed => {
+                  const studentGender = getGenderFromBuilding(transferStudent.building);
+                  if (!studentGender) return true;
+                  const bedGender = getGenderFromBuilding(bed.building);
+                  return bedGender === studentGender;
+                }).map(bed => (
+                  <option key={bed.id} value={bed.id}>{bed.flat_no} - {bed.room_no} - Bed {bed.bed_no}</option>
+                ))}
               </select>
               <p className="text-[11px] text-slate-500 mb-4">
                 Only beds from <strong>{getGenderFromBuilding(transferStudent.building) === 'girls' ? 'B6 (Girls)' : 'B5 / C2 (Boys)'}</strong> are shown based on the student's gender.
@@ -1777,60 +1662,23 @@ export default function Dashboard() {
                 <button onClick={() => setIsChangePasswordOpen(false)} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
               </div>
               <p className="text-xs text-slate-500 mb-4">Changing password for <strong className="text-[#16304e]">{username}</strong></p>
-
-              {changePasswordError && (
-                <div className="bg-red-50 text-red-600 p-2.5 rounded-lg mb-3 text-xs font-medium border border-red-200">
-                  {changePasswordError}
-                </div>
-              )}
-
+              {changePasswordError && <div className="bg-red-50 text-red-600 p-2.5 rounded-lg mb-3 text-xs font-medium border border-red-200">{changePasswordError}</div>}
               <form onSubmit={handleChangePassword} className="space-y-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Current Password</label>
-                  <input
-                    required
-                    type="password"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    placeholder="Enter current password"
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
-                  />
+                  <input required type="password" value={currentPassword} onChange={(e) => setCurrentPassword(e.target.value)} placeholder="Enter current password" className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">New Password</label>
-                  <input
-                    required
-                    type="password"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    placeholder="Min 6 characters"
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
-                  />
+                  <input required type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} placeholder="Min 6 characters" className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Confirm New Password</label>
-                  <input
-                    required
-                    type="password"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder="Re-enter new password"
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
-                  />
+                  <input required type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} placeholder="Re-enter new password" className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                 </div>
                 <div className="flex justify-end space-x-2 pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setIsChangePasswordOpen(false)}
-                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isChangingPassword}
-                    className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 shadow"
-                  >
+                  <button type="button" onClick={() => setIsChangePasswordOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50">Cancel</button>
+                  <button type="submit" disabled={isChangingPassword} className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 shadow">
                     {isChangingPassword ? 'Updating...' : 'Update Password'}
                   </button>
                 </div>
@@ -1851,26 +1699,11 @@ export default function Dashboard() {
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
                   <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Username</label>
-                  <input
-                    required
-                    type="text"
-                    value={loginUser}
-                    onChange={(e) => setLoginUser(e.target.value)}
-                    placeholder="Enter username"
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
-                    autoFocus
-                  />
+                  <input required type="text" value={loginUser} onChange={(e) => setLoginUser(e.target.value)} placeholder="Enter username" className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" autoFocus />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Password</label>
-                  <input
-                    required
-                    type="password"
-                    value={loginPass}
-                    onChange={(e) => setLoginPass(e.target.value)}
-                    placeholder="Enter password"
-                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
-                  />
+                  <input required type="password" value={loginPass} onChange={(e) => setLoginPass(e.target.value)} placeholder="Enter password" className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none" />
                 </div>
                 <div className="flex justify-end space-x-2 pt-2">
                   <button type="button" onClick={() => setIsLoginModalOpen(false)} className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50">Cancel</button>
