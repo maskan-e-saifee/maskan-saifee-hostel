@@ -169,6 +169,14 @@ export default function Dashboard() {
   const [users, setUsers] = useState<AppUser[]>([]);
   const [newUser, setNewUser] = useState({ username: '', password: '', role: 'user' });
 
+  // Change password modal states
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changePasswordError, setChangePasswordError] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+
   useEffect(() => {
     const savedRole = localStorage.getItem('maskan_role') as 'public' | 'user' | 'admin' | null;
     const savedUser = localStorage.getItem('maskan_username');
@@ -183,6 +191,7 @@ export default function Dashboard() {
       isLoginModalOpen ||
       isCropModalOpen ||
       isBulkPhotoOpen ||
+      isChangePasswordOpen ||
       !!profileBed ||
       !!transferStudent ||
       !!recallStudent;
@@ -192,7 +201,7 @@ export default function Dashboard() {
       document.body.style.overflow = '';
     }
     return () => { document.body.style.overflow = ''; };
-  }, [isModalOpen, isLoginModalOpen, isCropModalOpen, isBulkPhotoOpen, profileBed, transferStudent, recallStudent]);
+  }, [isModalOpen, isLoginModalOpen, isCropModalOpen, isBulkPhotoOpen, isChangePasswordOpen, profileBed, transferStudent, recallStudent]);
 
   async function fetchData() {
     const { data: bedsData } = await supabase.from('beds').select('*').order('room_no');
@@ -241,6 +250,59 @@ export default function Dashboard() {
     localStorage.removeItem('maskan_username');
     setProfileBed(null); setProfileStudent(null);
     setCurrentTab('dashboard');
+  }
+
+  // ═══════════════════════════════════════════════
+  //  CHANGE PASSWORD
+  // ═══════════════════════════════════════════════
+  async function handleChangePassword(e: React.FormEvent) {
+    e.preventDefault();
+    setChangePasswordError('');
+
+    if (newPassword.length < 6) {
+      setChangePasswordError('New password must be at least 6 characters.');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setChangePasswordError('New password and confirm password do not match.');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setChangePasswordError('New password must be different from current password.');
+      return;
+    }
+
+    setIsChangingPassword(true);
+    try {
+      // Verify current password
+      const { data: userData, error: userError } = await supabase
+        .from('app_users')
+        .select('id, password')
+        .eq('username', username)
+        .single();
+
+      if (userError || !userData) throw new Error('Could not verify current password.');
+      if (userData.password !== currentPassword) throw new Error('Current password is incorrect.');
+
+      // Update password
+      const { error: updateError } = await supabase
+        .from('app_users')
+        .update({ password: newPassword })
+        .eq('id', userData.id);
+
+      if (updateError) throw updateError;
+
+      setSuccessMsg('✅ Password changed successfully!');
+      setTimeout(() => setSuccessMsg(''), 5000);
+      setIsChangePasswordOpen(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (error: any) {
+      setChangePasswordError(error?.message || 'Failed to change password.');
+    } finally {
+      setIsChangingPassword(false);
+    }
   }
 
   const canAdd = role === 'admin' || role === 'user';
@@ -384,9 +446,6 @@ export default function Dashboard() {
     setProfileStudent(students.find(s => s.its_no === bed.student_its) || null);
   }
 
-  // ═══════════════════════════════════════════════
-  //  TRANSFER BED
-  // ═══════════════════════════════════════════════
   async function handleTransfer() {
     if (!isAdmin || !transferStudent || !transferNewBedId) return;
     setIsSubmitting(true);
@@ -711,6 +770,13 @@ export default function Dashboard() {
                       📸 Bulk Photos
                     </button>
                   )}
+                  <button
+                    onClick={() => { setChangePasswordError(''); setCurrentPassword(''); setNewPassword(''); setConfirmPassword(''); setIsChangePasswordOpen(true); }}
+                    className="bg-[#e8c874]/20 text-[#e8c874] px-3 py-2 rounded-lg text-xs font-bold border border-[#e8c874]/40 hover:bg-[#e8c874]/30 transition"
+                    title="Change your password"
+                  >
+                    🔑
+                  </button>
                   <button onClick={handleLogout} className="bg-red-500/20 text-red-100 px-3 py-2 rounded-lg text-xs font-medium border border-red-400/40 hover:bg-red-500/30 transition">
                     Logout
                   </button>
@@ -1698,6 +1764,77 @@ export default function Dashboard() {
                   {isSubmitting ? 'Transferring...' : 'Confirm Transfer'}
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* CHANGE PASSWORD MODAL */}
+        {isChangePasswordOpen && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 sm:p-4 z-50 overflow-y-auto">
+            <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm p-6 border-2 border-[#16304e]/40 my-4 sm:my-8 max-h-[calc(100vh-2rem)] overflow-y-auto">
+              <div className="flex justify-between items-center mb-4">
+                <h2 className="text-lg font-bold text-[#16304e]">🔑 Change Password</h2>
+                <button onClick={() => setIsChangePasswordOpen(false)} className="text-slate-400 hover:text-slate-600 text-2xl font-light">&times;</button>
+              </div>
+              <p className="text-xs text-slate-500 mb-4">Changing password for <strong className="text-[#16304e]">{username}</strong></p>
+
+              {changePasswordError && (
+                <div className="bg-red-50 text-red-600 p-2.5 rounded-lg mb-3 text-xs font-medium border border-red-200">
+                  {changePasswordError}
+                </div>
+              )}
+
+              <form onSubmit={handleChangePassword} className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Current Password</label>
+                  <input
+                    required
+                    type="password"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                    placeholder="Enter current password"
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">New Password</label>
+                  <input
+                    required
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Min 6 characters"
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#16304e] uppercase tracking-wider mb-1">Confirm New Password</label>
+                  <input
+                    required
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    placeholder="Re-enter new password"
+                    className="w-full border border-slate-300 rounded-lg p-2.5 text-sm focus:ring-2 focus:ring-[#16304e] focus:outline-none"
+                  />
+                </div>
+                <div className="flex justify-end space-x-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsChangePasswordOpen(false)}
+                    className="px-4 py-2 border border-slate-300 rounded-lg text-slate-600 text-sm hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={isChangingPassword}
+                    className="px-5 py-2 bg-[#16304e] text-[#e8c874] font-bold text-sm rounded-lg hover:bg-[#1e3a5f] disabled:opacity-50 shadow"
+                  >
+                    {isChangingPassword ? 'Updating...' : 'Update Password'}
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}
