@@ -662,7 +662,7 @@ export default function Dashboard() {
     });
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/30 text-slate-800 pb-10 relative">
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-white to-blue-50/30 text-slate-800 pb-10 relative no-select">
       
       <div className="fixed inset-0 pointer-events-none z-0 flex flex-col items-center justify-center overflow-hidden">
         <img src="/maskan-calligraphy.png" alt="" className="w-[600px] max-w-[85vw] h-auto opacity-[0.10] select-none mb-8" />
